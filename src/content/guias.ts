@@ -531,15 +531,15 @@ export const GUIAS: Guia[] = [
   },
   {
     slug: "quanto-se-economiza-comparando-lojas",
-    titulo: "Quanto se economiza comparando lojas: 1.442 comparações reais",
+    titulo: "Quanto se economiza comparando lojas: 1.443 comparações reais",
     resumo:
-      "O levantamento de todas as comparações feitas no site entre 18/10 e 29/11/2026: em que categorias outra loja costuma ser mais barata, quanto se economiza e quando não compensa trocar.",
+      "O levantamento de todas as comparações feitas no site entre 18/10 e 04/12/2026: em que categorias outra loja costuma ser mais barata, quanto se economiza e quando não compensa trocar.",
     descricao:
-      "Levantamento de 1.442 comparações reais de preço entre lojas do Mercado Livre: economia mediana por categoria e faixa de preço, e quando não compensa trocar.",
+      "Levantamento de 1.443 comparações reais de preço entre lojas do Mercado Livre: economia mediana por categoria e faixa de preço, e quando não compensa trocar.",
     tempo: "6 min de leitura",
-    atualizacao: "04/12/2026",
+    atualizacao: "07/12/2026",
     publicado: "13/11/2026",
-    verificado: "04/12/2026",
+    verificado: "07/12/2026",
     relacionados: [
       "como-comparar-o-preco-do-mesmo-produto",
       "como-saber-se-um-desconto-e-realmente-vantajoso",
@@ -547,9 +547,9 @@ export const GUIAS: Guia[] = [
     resumo30: [
       {
         rotulo: "Resultado geral",
-        texto: "Em 49% das 1.442 comparações, outra loja vendia o mesmo produto mais barato.",
+        texto: "Em 49% das 1.443 comparações, outra loja vendia o mesmo produto mais barato.",
       },
-      { rotulo: "Quanto", texto: "Economia mediana de R$ 16,50, ou 14,0% do preço do anúncio." },
+      { rotulo: "Quanto", texto: "Economia mediana de R$ 16,56, ou 14,1% do preço do anúncio." },
       {
         rotulo: "Onde mais compensa",
         texto:
@@ -560,7 +560,7 @@ export const GUIAS: Guia[] = [
       {
         tipo: "p",
         texto:
-          "Toda vez que alguém cola um link aqui, o site procura o mesmo produto nas outras lojas do Mercado Livre e guarda o resultado. Eu juntei todas as comparações feitas entre 18/10 e 29/11/2026 que tinham pelo menos duas lojas vendendo o mesmo produto: 1.442 no total. Este é o retrato do que elas mostram.",
+          "Toda vez que alguém cola um link aqui, o site procura o mesmo produto nas outras lojas do Mercado Livre e guarda o resultado. Eu juntei todas as comparações feitas entre 18/10 e 04/12/2026 que tinham pelo menos duas lojas vendendo o mesmo produto: 1.443 no total. Este é o retrato do que elas mostram.",
       },
       { tipo: "h2", texto: "Com que frequência outra loja vende mais barato?" },
       {
@@ -572,19 +572,19 @@ export const GUIAS: Guia[] = [
       {
         tipo: "p",
         texto:
-          "A economia mediana foi de R$ 16,50, ou 14,0% do preço do anúncio. Ela muda bastante de uma categoria para outra: em percentual, rende mais em eletrônicos, moda e itens de casa; em reais, na informática, nos eletrônicos e nos eletrodomésticos.",
+          "A economia mediana foi de R$ 16,56, ou 14,1% do preço do anúncio. Ela muda bastante de uma categoria para outra: em percentual, rende mais em eletrônicos, moda e itens de casa; em reais, na informática, nos eletrônicos e nos eletrodomésticos.",
       },
       {
         tipo: "tabela",
-        legenda: "Comparações com duas lojas ou mais, por categoria, 18/10 a 29/11/2026",
+        legenda: "Comparações com duas lojas ou mais, por categoria, 18/10 a 04/12/2026",
         colunas: ["Categoria", "Comparações", "Com loja mais barata", "Economia mediana"],
         linhas: [
           ["Eletrodomésticos", "197", "49%", "R$ 29,00 (8,4%)"],
           ["Beleza e Cuidado Pessoal", "197", "42%", "R$ 11,00 (16,1%)"],
-          ["Casa, Móveis e Decoração", "150", "57%", "R$ 10,00 (16,7%)"],
+          ["Casa, Móveis e Decoração", "151", "57%", "R$ 10,00 (16,7%)"],
           ["Informática", "99", "55%", "R$ 37,55 (11,3%)"],
-          ["Brinquedos e Hobbies", "92", "40%", "R$ 24,01 (12,6%)"],
           ["Celulares e Telefones", "92", "53%", "R$ 23,31 (13,2%)"],
+          ["Brinquedos e Hobbies", "91", "40%", "R$ 24,66 (12,8%)"],
           ["Eletrônicos, Áudio e Vídeo", "84", "58%", "R$ 34,62 (17,5%)"],
           ["Ferramentas", "72", "44%", "R$ 16,50 (13,1%)"],
           ["Acessórios para Veículos", "62", "58%", "R$ 15,67 (12,0%)"],
@@ -600,17 +600,17 @@ export const GUIAS: Guia[] = [
       {
         tipo: "p",
         texto:
-          "Em reais, sim. Nos produtos acima de R$ 1.000, a economia mediana foi de R$ 178,90. Em percentual, acontece o contrário: os itens de até R$ 100 tiveram a maior diferença relativa, 17,4%, mas em reais isso significa R$ 7,51.",
+          "Em reais, sim. Nos produtos acima de R$ 1.000, a economia mediana foi de R$ 177,39. Em percentual, acontece o contrário: os itens de até R$ 100 tiveram a maior diferença relativa, 17,3%, mas em reais isso significa R$ 7,51.",
       },
       {
         tipo: "tabela",
-        legenda: "Comparações por faixa de preço do anúncio colado, 18/10 a 29/11/2026",
+        legenda: "Comparações por faixa de preço do anúncio colado, 18/10 a 04/12/2026",
         colunas: ["Preço do anúncio", "Comparações", "Com loja mais barata", "Economia mediana"],
         linhas: [
-          ["Até R$ 100", "641", "44%", "R$ 7,51 (17,4%)"],
-          ["R$ 100 a R$ 300", "375", "54%", "R$ 19,60 (12,2%)"],
+          ["Até R$ 100", "642", "44%", "R$ 7,51 (17,3%)"],
+          ["R$ 100 a R$ 300", "375", "54%", "R$ 20,00 (12,5%)"],
           ["R$ 300 a R$ 1.000", "235", "55%", "R$ 57,77 (11,0%)"],
-          ["Acima de R$ 1.000", "191", "49%", "R$ 178,90 (9,8%)"],
+          ["Acima de R$ 1.000", "191", "49%", "R$ 177,39 (9,5%)"],
         ],
       },
       { tipo: "h2", texto: "O frete apaga a economia?" },
@@ -624,7 +624,7 @@ export const GUIAS: Guia[] = [
         tipo: "lista",
         itens: [
           "Quando o anúncio que você achou já é o mais barato. Isso aconteceu em 51% das comparações.",
-          "Quando a diferença é pequena: 66 das economias ficaram abaixo de 3% do preço. Nesses casos, a loja oficial costuma valer os poucos reais.",
+          "Quando a diferença é pequena: 67 das economias ficaram abaixo de 3% do preço. Nesses casos, a loja oficial costuma valer os poucos reais.",
           "Quando o mais barato está 30% ou mais abaixo das lojas oficiais e o vendedor não tem histórico. Aí a diferença é um alerta, não uma vitória.",
           "Quando o prazo de entrega da loja mais barata não serve para você.",
         ],
@@ -647,7 +647,7 @@ export const GUIAS: Guia[] = [
       {
         pergunta: "De onde vêm esses números?",
         resposta:
-          "De todas as comparações feitas no site entre 18/10 e 29/11/2026 com pelo menos duas lojas vendendo o mesmo produto: 1.442 comparações.",
+          "De todas as comparações feitas no site entre 18/10 e 04/12/2026 com pelo menos duas lojas vendendo o mesmo produto: 1.443 comparações.",
       },
       {
         pergunta: "A economia mediana vale para o meu produto?",
@@ -830,7 +830,7 @@ export const GUIAS: Guia[] = [
     descricao:
       "Como calcular quanto um cupom desconta de verdade: teto, valor mínimo, frete, qual de dois cupons rende mais e quando trocar de loja não compensa.",
     tempo: "7 min de leitura",
-    atualizacao: "04/12/2026",
+    atualizacao: "07/12/2026",
     publicado: "23/09/2026",
     relacionados: [
       "como-saber-se-um-desconto-e-realmente-vantajoso",
@@ -849,7 +849,7 @@ export const GUIAS: Guia[] = [
       {
         rotulo: "Antes do cupom",
         texto:
-          "Compare o produto: em 49% das 1.442 comparações que fiz (18/10 a 29/11/2026), outra loja já vendia o mesmo item mais barato.",
+          "Compare o produto: em 49% das 1.443 comparações que fiz (18/10 a 04/12/2026), outra loja já vendia o mesmo item mais barato.",
       },
     ],
     blocos: [
@@ -1017,11 +1017,11 @@ export const GUIAS: Guia[] = [
     resumo:
       "O preço riscado nem sempre existiu. O que os preços que acompanhei mostram, as verificações antes de pagar e os sinais de uma oferta falsa.",
     descricao:
-      "Como saber se um desconto é real antes de comprar em promoção: o que mostram 103 preços acompanhados por semanas, os sinais de oferta falsa e o que conferir.",
+      "Como saber se um desconto é real antes de comprar em promoção: o que mostram 107 preços acompanhados por semanas, os sinais de oferta falsa e o que conferir.",
     tempo: "7 min de leitura",
-    atualizacao: "04/12/2026",
+    atualizacao: "07/12/2026",
     publicado: "23/09/2026",
-    verificado: "04/12/2026",
+    verificado: "07/12/2026",
     relacionados: ["o-que-conferir-antes-de-pagar", "como-calcular-a-economia-real-de-um-cupom"],
     resumo30: [
       {
@@ -1032,7 +1032,7 @@ export const GUIAS: Guia[] = [
       {
         rotulo: "O que os dados mostram",
         texto:
-          "De 103 preços que acompanhei por mais de uma semana, 23% terminaram mais caros.",
+          "De 107 preços que acompanhei por mais de uma semana, 23% terminaram mais caros.",
       },
       {
         rotulo: "O alerta",
@@ -1055,17 +1055,17 @@ export const GUIAS: Guia[] = [
       {
         tipo: "p",
         texto:
-          "Entre 18/10 e 29/11/2026 acompanhei 103 produtos que tiveram o preço lido pelo menos três vezes, com mais de sete dias entre a primeira e a última leitura. Os preços se mexem nos dois sentidos, o que derruba a ideia de que esperar sempre compensa.",
+          "Entre 18/10 e 05/12/2026 acompanhei 107 produtos que tiveram o preço lido pelo menos três vezes, com mais de sete dias entre a primeira e a última leitura. Os preços se mexem nos dois sentidos, o que derruba a ideia de que esperar sempre compensa.",
       },
       {
         tipo: "tabela",
-        legenda: "103 preços acompanhados por mais de 7 dias, 18/10 a 29/11/2026",
+        legenda: "107 preços acompanhados por mais de 7 dias, 18/10 a 05/12/2026",
         colunas: ["O que aconteceu", "Parte dos produtos"],
         linhas: [
-          ["Variou mais de 5% em algum momento", "42%"],
-          ["Terminou mais caro do que começou (mais de 2%)", "21%"],
-          ["Terminou mais barato do que começou (mais de 2%)", "21%"],
-          ["Variação mediana entre o menor e o maior preço", "2,3%"],
+          ["Variou mais de 5% em algum momento", "43%"],
+          ["Terminou mais caro do que começou (mais de 2%)", "23%"],
+          ["Terminou mais barato do que começou (mais de 2%)", "22%"],
+          ["Variação mediana entre o menor e o maior preço", "2,6%"],
         ],
       },
       {
@@ -1077,11 +1077,11 @@ export const GUIAS: Guia[] = [
       {
         tipo: "p",
         texto:
-          "Bem mais do que muda no tempo. Em 49% das 1.442 comparações feitas aqui entre 18/10 e 29/11/2026, outra loja vendia o mesmo produto mais barato que o anúncio colado. A diferença em percentual é maior nos itens baratos; em reais, nos caros.",
+          "Bem mais do que muda no tempo. Em 49% das 1.443 comparações feitas aqui entre 18/10 e 04/12/2026, outra loja vendia o mesmo produto mais barato que o anúncio colado. A diferença em percentual é maior nos itens baratos; em reais, nos caros.",
       },
       {
         tipo: "tabela",
-        legenda: "1.442 comparações com duas lojas ou mais, 18/10 a 29/11/2026",
+        legenda: "1.443 comparações com duas lojas ou mais, 18/10 a 04/12/2026",
         colunas: [
           "Preço do anúncio",
           "Comparações",
@@ -1089,10 +1089,10 @@ export const GUIAS: Guia[] = [
           "Economia mediana",
         ],
         linhas: [
-          ["Até R$ 100", "641", "44%", "R$ 7,51 (17,4%)"],
-          ["R$ 100 a R$ 300", "375", "54%", "R$ 19,60 (12,2%)"],
+          ["Até R$ 100", "642", "44%", "R$ 7,51 (17,3%)"],
+          ["R$ 100 a R$ 300", "375", "54%", "R$ 20,00 (12,5%)"],
           ["R$ 300 a R$ 1.000", "235", "55%", "R$ 57,77 (11,0%)"],
-          ["Acima de R$ 1.000", "191", "49%", "R$ 178,90 (9,8%)"],
+          ["Acima de R$ 1.000", "191", "49%", "R$ 177,39 (9,5%)"],
         ],
       },
       { tipo: "h2", texto: "Cinco verificações antes de pagar" },
@@ -1163,7 +1163,7 @@ export const GUIAS: Guia[] = [
       {
         pergunta: "Vale esperar a Black Friday para comprar?",
         resposta:
-          "Não necessariamente. Dos 103 preços que acompanhei por mais de uma semana, 23% subiram e 21% caíram. Acompanhar o seu produto dá uma referência melhor que a data.",
+          "Não necessariamente. Dos 107 preços que acompanhei por mais de uma semana, 23% subiram e 22% caíram. Acompanhar o seu produto dá uma referência melhor que a data.",
       },
       {
         pergunta: "Desconto grande é sinal de produto ruim?",

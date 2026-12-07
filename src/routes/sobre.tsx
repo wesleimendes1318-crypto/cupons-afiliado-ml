@@ -98,9 +98,9 @@ function Sobre() {
       <h2>De onde vêm os números dos guias</h2>
       <p>
         Cada número que aparece nos guias e nas categorias saiu de uma comparação feita aqui, com
-        data. Entre 18/10 e 29/11/2026 o site guardou 1.442 comparações com pelo menos duas lojas
+        data. Entre 18/10 e 04/12/2026 o site guardou 1.443 comparações com pelo menos duas lojas
         vendendo o mesmo produto. Em 49% delas havia o mesmo produto mais barato em outra loja, e a
-        diferença mediana foi de R$ 16,50 (14,0% do preço do anúncio colado).
+        diferença mediana foi de R$ 16,56 (14,1% do preço do anúncio colado).
       </p>
       <ul>
         <li>Preço é o de quando comparei. Ele muda, e por isso todo exemplo traz a data.</li>
