@@ -83,7 +83,7 @@ export async function identificarPelaFoto(base64: string): Promise<Identificacao
     ler(
       gerarComModelos(
         [{ text: PROMPT }, { inline_data: { mime_type: "image/jpeg", data: base64 } }],
-        { prazo: 24_000 },
+        { prazo: 24_000, rota: "busca-foto" },
       ).then((r) => (r.ok ? r.texto : null)),
     ),
   ]).catch(() => null);

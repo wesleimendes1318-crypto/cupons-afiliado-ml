@@ -13,6 +13,12 @@
    a faixa 80-89 em quarentena (vira parecido, nunca recomendado). */
 
 import { diferencaDeModelo, travaDeComparacao } from "@/lib/modelo-titulo";
+import { registrarUso, temCota, type RotaOrcamento } from "@/lib/orcamento-llm";
+import {
+  chaveCacheEmbedding,
+  compararFotosPorEmbedding,
+  provedorEmbeddingsPadrao,
+} from "@/lib/visao-embeddings";
 import { voltagemDoTexto } from "@/lib/voltagem";
 
 export type Anuncio = {
@@ -355,8 +361,14 @@ const ESCALONA_MS = 5_000;
 
 async function gerar(
   partes: Parte[],
-  opcoes: { ordem?: string[]; prazo?: number; iniciais?: number } = {},
+  opcoes: { ordem?: string[]; prazo?: number; iniciais?: number; rota?: RotaOrcamento } = {},
 ): Promise<Resultado> {
+  /* FASE 3: sem cota da rota, nada de modelo: quem chamou cai para a
+     resposta calculada. A checagem vem antes da chave para a falha ser
+     429 (cota) e nao 503 (sem chave). */
+  const rota = opcoes.rota ?? "conferir-foto";
+  if (!(await temCota(rota)))
+    return { ok: false, status: 429, erro: `cota do dia da rota ${rota} esgotada` };
   const chave = process.env["GEMINI_API_KEY"];
   if (!chave) return { ok: false, status: 503, erro: "GEMINI_API_KEY ausente nos secrets" };
   const ordem = opcoes.ordem ?? ordemDosModelos();
@@ -392,7 +404,10 @@ async function gerar(
       void chamarModelo(chave, modelo, partes, ctrl.signal).then((r) => {
         andando -= 1;
         if (acabou) return;
-        if (r.ok) return encerrar(r);
+        if (r.ok) {
+          void registrarUso(rota);
+          return encerrar(r);
+        }
         falhas.push(`${modelo} ${r.status} ${r.erro}`.slice(0, 140));
         if (!lancar() && andando === 0)
           encerrar({ ok: false, status: r.status, erro: falhas.join(" | "), modelo });
@@ -623,6 +638,108 @@ export function vereditoFinal(
   return { igual: true, parecido: false, motivo: v.motivo };
 }
 
+/* Entrada da avaliacao decidida sem VLM (degrau 1 ou 3): mesmo formato
+   da avaliacao da conferencia, sem o `guardado` do cache. */
+type VereditoDecidido = {
+  indice: number;
+  igual: boolean;
+  confianca: number;
+  motivo: string;
+  semFoto: boolean;
+  parecido?: boolean;
+  mesmaFoto?: boolean;
+  semelhanca?: number | null;
+};
+
+/* FASE 3 (degrau 3): veredito por regra quando nao ha cota de VLM. O
+   candidato nunca vira "mesmo produto" sem foto conferida: fica como
+   parecido quando nada no titulo contradiz, com o selo "nao conferido
+   por foto" no motivo. Nao e guardado em `ia_vereditos`: amanha, com
+   cota, ele e conferido de verdade. */
+function vereditoPorRegra(
+  original: Anuncio,
+  candidato: Anuncio,
+  indice: number,
+): VereditoDecidido {
+  const s = segundoSinal(original, candidato);
+  return {
+    indice,
+    igual: false,
+    confianca: 0,
+    motivo: "n├úo conferido por foto (cota do dia esgotada)",
+    semFoto: false,
+    parecido: s.ok,
+    mesmaFoto: false,
+    semelhanca: null,
+  };
+}
+
+function base64DaParte(parte: Parte | null): string | null {
+  if (!parte || !("inline_data" in parte)) return null;
+  return parte.inline_data.data;
+}
+
+/* FASE 3 (degrau 1): embedding primeiro, quando o provedor local esta
+   configurado. Decide os casos claros (muito parecido ou muito
+   diferente); a duvida e a falta de foto voltam para o VLM. O "igual"
+   do embedding passa pelos mesmos portoes de regra abaixo (segundo
+   sinal, peca, trava de comparacao) e so vale com a confirmacao do
+   titulo/atributos: e a confirmacao por regra que o plano aceita no
+   lugar da segunda conferencia por VLM. */
+async function triagemPorEmbedding(
+  original: Anuncio,
+  faltam: Array<{ c: Anuncio & { chave?: string | null | undefined }; i: number }>,
+): Promise<Map<number, { entrada: VereditoDecidido; chave: string }>> {
+  const mapa = new Map<number, { entrada: VereditoDecidido; chave: string }>();
+  const provedor = provedorEmbeddingsPadrao();
+  if (!provedor || !faltam.length) return mapa;
+  const baseOriginal = base64DaParte(await imagem(original.imagem));
+  if (!baseOriginal) return mapa;
+  const chaveOriginal = chaveCacheEmbedding(original.imagem ?? "");
+  for (const f of faltam) {
+    const baseCandidato = base64DaParte(await imagem(f.c.imagem));
+    if (!baseCandidato) continue;
+    const r = await compararFotosPorEmbedding(
+      provedor,
+      { base64: baseOriginal, chaveCache: chaveOriginal },
+      { base64: baseCandidato, chaveCache: chaveCacheEmbedding(f.c.imagem ?? "") },
+    );
+    if (!r || r.decisao === "duvida") continue;
+    const chave = (f.c.chave ?? "").trim();
+    if (r.decisao === "igual") {
+      mapa.set(f.i, {
+        entrada: {
+          indice: f.i,
+          igual: true,
+          confianca: 95,
+          motivo: `foto muito parecida (embedding ${r.similaridade.toFixed(2)})`,
+          semFoto: false,
+          parecido: false,
+          mesmaFoto: r.similaridade >= 0.99,
+          semelhanca: Math.round(r.similaridade * 100),
+        },
+        chave,
+      });
+    } else {
+      const s = segundoSinal(original, f.c);
+      mapa.set(f.i, {
+        entrada: {
+          indice: f.i,
+          igual: false,
+          confianca: 90,
+          motivo: `foto muito diferente (embedding ${r.similaridade.toFixed(2)})`,
+          semFoto: false,
+          parecido: s.ok,
+          mesmaFoto: false,
+          semelhanca: Math.round(r.similaridade * 100),
+        },
+        chave,
+      });
+    }
+  }
+  return mapa;
+}
+
 export async function conferirMesmoProduto(
   original: Anuncio & { chave?: string | null | undefined },
   candidatos: Array<Anuncio & { chave?: string | null | undefined }>,
@@ -638,30 +755,53 @@ export async function conferirMesmoProduto(
     .map((c, i) => ({ c, i }))
     .filter(({ c }) => !guardados.has((c.chave ?? "").trim()));
 
+  /* FASE 3 (degrau 1): embedding primeiro, quando o provedor local esta
+     configurado. Casos claros sao decididos aqui e nem chegam ao VLM;
+     so a duvida vai para a conferencia. Sem provedor, `porEmbedding`
+     fica vazio e nada muda. */
+  const porEmbedding = await triagemPorEmbedding(original, faltam);
+  const paraVlm = faltam.filter((f) => !porEmbedding.has(f.i));
+  const vereditosRegra: VereditoDecidido[] = [];
   let novo: Conferencia | null = null;
-  if (faltam.length) {
-    novo = await conferirSemGuardar(
-      original,
-      faltam.map((f) => f.c),
-    );
-    if (!novo.ok) {
-      const negativos = (novo.parcial ?? [])
-        .map((a) => ({ a, f: faltam[a.indice] }))
-        .filter(({ a, f }) => f && !a.igual && !a.semFoto && (f.c.chave ?? "").trim());
-      await guardarVereditos(
-        chaveOriginal,
-        negativos.map(({ a, f }) => ({
-          chave: (f?.c.chave ?? "").trim(),
-          igual: false,
-          confianca: a.confianca,
-          motivo: a.motivo,
-          parecido: a.parecido === true,
-          mesmaFoto: a.mesmaFoto === true,
-          semelhanca: a.semelhanca ?? null,
-        })),
-        novo.modelo ?? "parcial",
+  let modeloRegra: string | null = null;
+  if (paraVlm.length) {
+    /* FASE 3 (degrau 3): sem cota, nada de VLM: a resposta e a regra. */
+    if (!(await temCota("conferir-foto"))) {
+      for (const f of paraVlm) vereditosRegra.push(vereditoPorRegra(original, f.c, f.i));
+      modeloRegra = "regra";
+    } else {
+      novo = await conferirSemGuardar(
+        original,
+        paraVlm.map((f) => f.c),
       );
-      return novo;
+      if (!novo.ok) {
+        if (novo.status === 429) {
+          /* Cota acabou no meio da conferencia: o que ja veio (parcial)
+             vale; o que falta vai por regra, em vez de erro na tela. */
+          const comParcial = new Set((novo.parcial ?? []).map((a) => a.indice));
+          for (const [k, f] of paraVlm.entries())
+            if (!comParcial.has(k)) vereditosRegra.push(vereditoPorRegra(original, f.c, f.i));
+          modeloRegra = "regra";
+        } else {
+          const negativos = (novo.parcial ?? [])
+            .map((a) => ({ a, f: paraVlm[a.indice] }))
+            .filter(({ a, f }) => f && !a.igual && !a.semFoto && (f.c.chave ?? "").trim());
+          await guardarVereditos(
+            chaveOriginal,
+            negativos.map(({ a, f }) => ({
+              chave: (f?.c.chave ?? "").trim(),
+              igual: false,
+              confianca: a.confianca,
+              motivo: a.motivo,
+              parecido: a.parecido === true,
+              mesmaFoto: a.mesmaFoto === true,
+              semelhanca: a.semelhanca ?? null,
+            })),
+            novo.modelo ?? "parcial",
+          );
+          return novo;
+        }
+      }
     }
   }
 
@@ -687,7 +827,7 @@ export async function conferirMesmoProduto(
   const paraGuardar: Array<{ chave: string } & Veredito> = [];
   if (novo && novo.ok) {
     for (const a of novo.avaliacao) {
-      const f = faltam[a.indice];
+      const f = paraVlm[a.indice];
       if (!f) continue;
       avaliacao.push({ ...a, indice: f.i });
       const chave = (f.c.chave ?? "").trim();
@@ -707,6 +847,35 @@ export async function conferirMesmoProduto(
         });
     }
     await guardarVereditos(chaveOriginal, paraGuardar, novo.modelo);
+  }
+  /* FASE 3: o parcial que veio antes da cota acabar vale, junto com os
+     vereditos do embedding (degrau 1) e da regra (degrau 3). Todos passam
+     pelos mesmos portoes abaixo (condicao, peca, trava, veredito final). */
+  if (novo && !novo.ok && novo.parcial?.length) {
+    for (const a of novo.parcial) {
+      const f = paraVlm[a.indice];
+      if (!f) continue;
+      avaliacao.push({ ...a, indice: f.i });
+    }
+  }
+  for (const { entrada } of porEmbedding.values()) avaliacao.push(entrada);
+  for (const entrada of vereditosRegra) avaliacao.push(entrada);
+  if (chaveOriginal && porEmbedding.size) {
+    await guardarVereditos(
+      chaveOriginal,
+      [...porEmbedding.values()]
+        .filter(({ chave }) => chave)
+        .map(({ entrada, chave }) => ({
+          chave,
+          igual: entrada.igual,
+          confianca: entrada.confianca,
+          motivo: entrada.motivo,
+          parecido: entrada.parecido === true,
+          mesmaFoto: entrada.mesmaFoto === true,
+          semelhanca: entrada.semelhanca ?? null,
+        })),
+      "embedding",
+    );
   }
   /* Condicao diferente no titulo (usado x novo) derruba o igual. */
   const condOriginal = condicaoDoTitulo(original.titulo);
@@ -757,7 +926,8 @@ export async function conferirMesmoProduto(
   for (const a of avaliacao) if (a.igual || a.semFoto) a.parecido = false;
   return {
     ok: true,
-    modelo: novo && novo.ok ? novo.modelo : "guardado",
+    modelo:
+      novo && novo.ok ? novo.modelo : (modeloRegra ?? (porEmbedding.size ? "embedding" : "guardado")),
     descricaoOriginal: novo && novo.ok ? novo.descricaoOriginal : null,
     alertaOriginal: novo && novo.ok ? (novo.alertaOriginal ?? null) : null,
     iguais,

@@ -285,6 +285,7 @@ export async function responderAssistente(
         const g = await gerarComModelos([{ text: prompt }], {
           ordem: ["gemini-flash-lite-latest", "gemma-4-26b-a4b-it"],
           prazo: resta,
+          rota: "assistente-busca",
         });
         if (g.ok) bruto = g.texto;
       }

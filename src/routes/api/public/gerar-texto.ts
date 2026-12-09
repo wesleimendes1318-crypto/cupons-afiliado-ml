@@ -56,7 +56,7 @@ Teto máximo de desconto: ${teto}.
 Compra mínima: ${compraMinima}.
 REGRA CRÍTICA: informe o benefício REAL, nunca destaque o percentual isoladamente e nunca prometa desconto maior que o teto. Se houver teto, diga claramente o limite, como “20% OFF com desconto de até R$ 100”. Informe a compra mínima quando existir. Não invente características de produtos, estoque, frete ou prazo de entrega. Entregue somente a mensagem final.`;
 
-        const resultado = await chamarIa(prompt, { esforco: "low" });
+        const resultado = await chamarIa(prompt, { esforco: "low", rota: "gerar-texto" });
         /* IA fora (cota ou credito): mensagem montada com os numeros reais. */
         if (!resultado.ok) {
           return json(request, { texto: textoSemIa(entrada), aviso: false, fonte: "calculo" });

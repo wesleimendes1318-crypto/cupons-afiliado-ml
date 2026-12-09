@@ -60,7 +60,7 @@ Escolha no máximo 5 opções que realmente combinem. REGRA CRÍTICA: escolha so
 A categoria é somente uma estimativa baseada no nome da loja. Para cada escolha, escreva uma frase curta que explique por que ela vale a pena e estimule a pessoa a garantir o cupom, sempre com honestidade, sem exagero e sem caixa alta.
 Na "mensagem", escreva uma frase de especialista que resuma a melhor escolha e convide a pessoa a pedir o cupom agora. Nunca prometa desconto acima do limite informado e nunca invente prazo.
 Cupons: ${JSON.stringify(entrada.cupons)}`;
-        const resultado = await chamarIa(prompt, { formato: formatoSaida, esforco: "low" });
+        const resultado = await chamarIa(prompt, { formato: formatoSaida, esforco: "low", rota: "recomendar" });
         /* IA fora (cota ou credito): responde com a recomendacao calculada. */
         if (!resultado.ok) return json(request, recomendarSemIa(entrada.pedido, entrada.cupons));
         const texto = resultado.texto;
