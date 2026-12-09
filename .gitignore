@@ -38,3 +38,5 @@ __pycache__/
 
 # Graphify: grafo do código, gerado a cada sessão (.claude/hooks/graphify-sessao.sh)
 graphify-out/
+
+.env
