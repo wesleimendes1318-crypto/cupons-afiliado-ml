@@ -214,7 +214,11 @@ export function temCredencialMl() {
    esta logado, autoriza o aplicativo dele no Mercado Livre, e o retorno
    (/api/public/ml-retorno) troca o codigo pelo token e guarda no banco. */
 
-export const URL_RETORNO = "https://cupons-afiliado-ml.lovable.app/api/public/ml-retorno";
+/* URL de retorno do OAuth do Mercado Livre (N7, 09/12/2026): vem de
+   ML_URL_RETORNO (Secrets) quando definida; sem ela, o domínio de produção
+   melhorescolha.io. O domínio Lovable antigo não é mais o padrão. */
+export const URL_RETORNO =
+  (process.env["ML_URL_RETORNO"] ?? "").trim() || "https://melhorescolha.io/api/public/ml-retorno";
 
 export function urlDeAutorizacao(state: string) {
   const id = process.env["ML_CLIENT_ID"] ?? "";

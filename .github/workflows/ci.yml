@@ -1,0 +1,27 @@
+# CI minimo (B2, 09/12/2026): testes, typecheck e build em todo PR e em
+# push para a main. Sozinho ele nao impede merge direto na main: a protecao
+# de branch (exigir este workflow verde antes do merge) precisa ser ligada
+# no painel do GitHub, ver o relatorio do stream INFRA.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Instalar dependencias
+        run: bun install
+      - name: Testes
+        run: bun test
+      - name: Typecheck
+        run: bunx tsc --noEmit
+      - name: Build
+        run: bun run build
