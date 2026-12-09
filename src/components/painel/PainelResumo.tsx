@@ -1,18 +1,26 @@
 /* Summary tab of /painel (Weslei, 06/11): real numbers only, all from what
    the visitor already saved. "Queda somada" is the listing price drop since
-   each item started being tracked (preco_ao_seguir - preco_atual, never
-   below 0); it is not money saved on a purchase, so it is not called that. */
+   each item started being tracked (preco_ao_seguir - preço da última
+   leitura, never below 0); it is not money saved on a purchase, so it is
+   not called that. Preço da última leitura (09/12/2026, bug do Omo 7 L):
+   a coluna preco_atual fica velha quando uma pesquisa grava uma leitura
+   nova; a queda deriva do resumo da última leitura, nunca da coluna. */
 import { Bell, Gift, Heart, ListChecks, TrendingDown } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { BarraProgresso, MiniGrafico, useContagem } from "@/components/painel/animacao";
 import type { Item } from "@/components/painel/PainelAlertasPreco";
+import { resumoDoAcompanhamento } from "@/lib/resumo-meus-precos";
 
 const brl = (n: number) =>
   n.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 
-const queda = (i: Item) =>
-  i.preco_ao_seguir != null && i.preco_atual != null ? Math.max(0, i.preco_ao_seguir - i.preco_atual) : 0;
+const queda = (i: Item) => {
+  const resumo = resumoDoAcompanhamento(i);
+  return resumo.precoAtual != null && i.preco_ao_seguir != null
+    ? Math.max(0, i.preco_ao_seguir - resumo.precoAtual)
+    : 0;
+};
 
 /** Fell today: the last reading of today is below the reading before it. */
 export function caiuHoje(i: Item, hoje = new Date()): boolean {
