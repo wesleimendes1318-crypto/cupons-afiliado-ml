@@ -13,6 +13,11 @@
    a faixa 80-89 em quarentena (vira parecido, nunca recomendado). */
 
 import { diferencaDeModelo, travaDeComparacao } from "@/lib/modelo-titulo";
+import {
+  NOME_RESERVA_GROQ,
+  tentarReservaGroq,
+  type ParteVisao,
+} from "@/lib/fila-nuvem";
 import { registrarUso, temCota, type RotaOrcamento } from "@/lib/orcamento-llm";
 import {
   chaveCacheEmbedding,
@@ -29,7 +34,7 @@ export type Anuncio = {
   preco?: number | null | undefined;
 };
 
-type Parte = { text: string } | { inline_data: { mime_type: string; data: string } };
+type Parte = ParteVisao;
 
 type Resultado =
   | { ok: true; texto: string; modelo: string }
@@ -369,10 +374,21 @@ async function gerar(
   const rota = opcoes.rota ?? "conferir-foto";
   if (!(await temCota(rota)))
     return { ok: false, status: 429, erro: `cota do dia da rota ${rota} esgotada` };
-  const chave = process.env["GEMINI_API_KEY"];
-  if (!chave) return { ok: false, status: 503, erro: "GEMINI_API_KEY ausente nos secrets" };
   const ordem = opcoes.ordem ?? ordemDosModelos();
   const prazo = opcoes.prazo ?? 17_000;
+  const inicio = Date.now();
+  const chave = process.env["GEMINI_API_KEY"];
+  if (!chave) {
+    /* FASE 5: sem chave do Google, so a reserva Groq (se ligada, com
+       GROQ_API_KEY nos Secrets) pode responder. Sem ela, o 503 de
+       sempre e o comportamento atual continua identico. */
+    const r = await tentarReservaGroq(partes, Math.min(9_000, prazo));
+    if (r?.ok) {
+      void registrarUso(rota);
+      return r;
+    }
+    return { ok: false, status: 503, erro: "GEMINI_API_KEY ausente nos secrets" };
+  }
   const ctrl = new AbortController();
   return new Promise<Resultado>((fim) => {
     let proximo = 0;
@@ -387,6 +403,29 @@ async function gerar(
       if (escalona) clearTimeout(escalona);
       ctrl.abort();
       fim(r);
+    };
+    /* FASE 5 (fila de nuvem gratuita): Gemini, depois Gemma, depois a
+       reserva Groq (`qwen/qwen3.8-27b`), so quando ligada (GROQ_API_KEY
+       nos Secrets). A reserva tenta SO no tempo que resta do prazo: se
+       o Google ja comeu o prazo inteiro, nao ha tempo e a falha volta
+       como hoje. Sem chave da reserva, `tentarReservaGroq` devolve null
+       e nada muda. A resposta da reserva conta no orcamento da rota,
+       como qualquer chamada de modelo. */
+    const encerrarComReserva = async (falha: {
+      ok: false;
+      status: number;
+      erro: string;
+      modelo: string;
+    }): Promise<void> => {
+      clearTimeout(corte);
+      const restante = prazo - (Date.now() - inicio);
+      const r = restante >= 2_000 ? await tentarReservaGroq(partes, restante) : null;
+      if (r?.ok) {
+        void registrarUso(rota);
+        return encerrar(r);
+      }
+      if (r && !r.ok) falhas.push(`${NOME_RESERVA_GROQ} ${r.status} ${r.erro}`.slice(0, 140));
+      return encerrar({ ok: false, status: falha.status, erro: falhas.join(" | "), modelo: falha.modelo });
     };
     const corte = setTimeout(
       () =>
@@ -409,8 +448,16 @@ async function gerar(
           return encerrar(r);
         }
         falhas.push(`${modelo} ${r.status} ${r.erro}`.slice(0, 140));
-        if (!lancar() && andando === 0)
-          encerrar({ ok: false, status: r.status, erro: falhas.join(" | "), modelo });
+        if (!lancar() && andando === 0) {
+          /* FASE 5: fila do Google esgotada sem resposta boa: a reserva
+             Groq tenta no tempo que resta do prazo. */
+          void encerrarComReserva({
+            ok: false,
+            status: r.status,
+            erro: falhas.join(" | "),
+            modelo,
+          });
+        }
       });
       return true;
     };
