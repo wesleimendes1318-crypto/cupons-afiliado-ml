@@ -7,7 +7,7 @@ test("setup do Telegram exige autorização, fixa destino e preserva mensagens",
   const originalFetch = globalThis.fetch;
   const nomes = ["API_TELEGRAM", "CRON_SECRET", "MEU_SUPABASE_SERVICE_ROLE_KEY"];
   const originais = nomes.map((nome) => process.env[nome]);
-  const segredo = "segredo-ficticio-com-mais-de-16-caracteres";
+  const segredo = "segredo-falso-de-teste-para-o-webhook";
   process.env["API_TELEGRAM"] = "token-ficticio";
   process.env["CRON_SECRET"] = segredo;
   process.env["MEU_SUPABASE_SERVICE_ROLE_KEY"] = "sb_secret_ficticio";
