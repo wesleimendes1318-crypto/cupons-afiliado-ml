@@ -18,6 +18,7 @@ import {
   linhaSegundaOpcao,
   parecidoValeAPena,
 } from "@/components/BuscaPorLink";
+import { melhorOpcaoDaBusca, type CartaoDaBusca } from "@/components/BuscaGuiada";
 
 /* toLocaleString("pt-BR") põe espaço inquebrável depois de "R$". */
 const semNbsp = (t: string | null | undefined) => t?.replace(/\u00A0/g, " ") ?? null;
@@ -294,5 +295,46 @@ describe("parecidoValeAPena (decisão 11A)", () => {
         1800,
       ),
     ).toBe(true);
+  });
+});
+
+describe("faixa Melhor opção desta busca (Fase 2, resto)", () => {
+  const cartao = (parcial: Partial<CartaoDaBusca> & { nome: string }): CartaoDaBusca => ({
+    chave: parcial.nome,
+    item: "",
+    avaliacao: null,
+    nome: parcial.nome,
+    imagem: null,
+    preco: null,
+    url: `https://exemplo/${encodeURIComponent(parcial.nome)}`,
+    link: null,
+    outroLink: null,
+    freteGratis: null,
+    lojaOficial: false,
+    quando: null,
+    economia: null,
+    maisVendido: null,
+    voltagem: null,
+    ...parcial,
+  });
+
+  test("menor preço com frete grátis vence; frete pago não conta como total", () => {
+    const melhor = melhorOpcaoDaBusca([
+      cartao({ nome: "A barato sem frete grátis", preco: 100, freteGratis: false }),
+      cartao({ nome: "B frete grátis", preco: 120, freteGratis: true }),
+      cartao({ nome: "C frete grátis mais caro", preco: 150, freteGratis: true }),
+    ]);
+    expect(melhor?.nome).toBe("B frete grátis");
+  });
+
+  test("sem frete grátis confirmado, não há faixa", () => {
+    expect(
+      melhorOpcaoDaBusca([
+        cartao({ nome: "A", preco: 100, freteGratis: false }),
+        cartao({ nome: "B", preco: 90, freteGratis: null }),
+      ]),
+    ).toBeNull();
+    expect(melhorOpcaoDaBusca([cartao({ nome: "C", preco: null, freteGratis: true })])).toBeNull();
+    expect(melhorOpcaoDaBusca([])).toBeNull();
   });
 });

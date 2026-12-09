@@ -334,6 +334,19 @@ export type CartaoDaBusca = {
   voltagem: Voltagem | null;
 };
 
+/** Faixa "Melhor opção desta busca" (Fase 2, 09/12): o menor total CONFIRMADO
+    da busca — preço com frete grátis. Sem frete grátis confirmado, nenhum
+    total é confiável (o frete pago sem valor lido é só estimado) e a faixa
+    não aparece: o chip de CEP já avisa que os totais são estimados. */
+export function melhorOpcaoDaBusca(cartoes: CartaoDaBusca[]): CartaoDaBusca | null {
+  let melhor: CartaoDaBusca | null = null;
+  for (const c of cartoes) {
+    if (c.preco == null || c.freteGratis !== true) continue;
+    if (!melhor || c.preco < (melhor.preco ?? Infinity)) melhor = c;
+  }
+  return melhor;
+}
+
 const dataCurta = (iso: string | null | undefined) => {
   const t = iso ? Date.parse(iso) : NaN;
   return Number.isFinite(t)
@@ -565,6 +578,7 @@ export function ResultadosDaBusca({
     resposta,
   ]);
   const faixas = useMemo(() => faixasDePreco(cartoes.flatMap((c) => c.preco ?? [])), [cartoes]);
+  const melhorOpcao = useMemo(() => melhorOpcaoDaBusca(cartoes), [cartoes]);
   const marcas = useMemo(() => marcasDosResultados(cartoes), [cartoes]);
   const filtrosCategoria = useMemo(() => filtrosDaBusca(cartoes), [cartoes]);
 
@@ -703,6 +717,12 @@ export function ResultadosDaBusca({
       {!procurando && (resposta || cartoes.length > 0) && (
         <div className={recuo}>
           {resumoTela && <p className="mt-3 text-sm text-secondary-ink">{resumoTela}</p>}
+          {melhorOpcao && (
+            <p className="mt-3 rounded-2xl bg-[#e8f4ff] px-4 py-3 text-sm">
+              <span className="font-semibold">Melhor opção desta busca:</span> {melhorOpcao.nome}{" "}
+              — {brl(melhorOpcao.preco!)} no total, frete grátis.
+            </p>
+          )}
           {cartoes.length === 0 ? (
             !carregando &&
             anuncios?.estado !== "buscando" &&

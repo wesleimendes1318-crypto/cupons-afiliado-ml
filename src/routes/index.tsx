@@ -2044,7 +2044,7 @@ function Index() {
               >
                 <div className="flex items-center gap-2">
                   <WandSparkles className="size-5 text-ml-blue" aria-hidden="true" />
-                  <h2 className="font-semibold">Encontre uma oportunidade com IA</h2>
+                  <h2 className="font-semibold">Encontre uma oportunidade</h2>
                 </div>
                 <form onSubmit={recomendar} className="mt-3 flex flex-col gap-2 sm:flex-row">
                   <input
