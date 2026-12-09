@@ -552,7 +552,7 @@ export function GradeOfertas({
               o={o}
               atraso={i}
               className={largura}
-              selos={selos.get(o.chave)}
+              {...(selos.has(o.chave) ? { selos: selos.get(o.chave) as LinhaSelos } : {})}
             />
           ))}
           {completar && <CartaoColar p={p} natal={natal} naHome={naHome} className={largura} />}
@@ -574,7 +574,7 @@ export function GradeOfertas({
               o={o}
               atraso={i}
               className={largura}
-              selos={selos.get(o.chave)}
+              {...(selos.has(o.chave) ? { selos: selos.get(o.chave) as LinhaSelos } : {})}
             />
           ))}
           <CartaoColar p={p} natal={natal} naHome={naHome} className={largura} />
@@ -895,7 +895,7 @@ export function VitrineSazonal({
           const pagina = bf ? `/campanhas/${db.slug}` : t.pagina;
           return [
             {
-              c: { ...t, slug: db.slug, pagina },
+              c: { ...t, slug: db.slug, ...(pagina ? { pagina } : {}) },
               lista,
               total: bf ? todas.length : db.produtos.length,
             },

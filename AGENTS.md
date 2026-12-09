@@ -48,3 +48,7 @@ Toda conta de custo de oferta (tela, bot, garimpo) passa por `custoTotalDaOferta
 
 ## Curation
 - Every result list goes through `curarResultados` (`src/lib/curadoria.ts`) inside `buscaGuiada`, before the intent order; showcase-specific rules stay in `amigo-secreto-curadoria.ts`. Why: one quality bar for the whole site, word rules only (instant, free).
+
+## Asynchronous product details and delivery
+- Ready product gallery data takes precedence at render time over pending hook state, because it can arrive after the gallery effect is cancelled.
+- Cache delivery dates or explicit null responses only; omitted items and failed requests remain unknown and retryable, because temporary failures must not exclude products as confirmed undeliverable.
