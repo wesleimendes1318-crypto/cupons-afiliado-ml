@@ -3,17 +3,27 @@
    tests/placar-garimpo.test.ts), sem rede:
    - "Economize R$ X" só com o MESMO produto conferido pela foto (ou um
      parecido de qualidade equivalente/superior que não "vem menos", dito
-     "com modelo similar") mais barato que o preço do link;
+     "com modelo similar") mais barato NO CUSTO TOTAL (produto + frete)
+     que o preço do link; frete desconhecido nunca vence frete grátis,
+     e o texto mostra os dois números (produto e frete) quando o frete
+     não é grátis;
    - nunca chama de "menor preço" o que é mais caro que a referência ou que
      outro player (11/10: o Mercado Livre aparecia como "Menor preço achado
      na busca" custando mais que a Shopee);
    - a busca do Mercado Livre não é conferida pela foto: nunca vira "mesmo
      produto" nem "economize";
-   - valor em reais nunca junto de "frete" (o frete vai em linha própria).
+   - valor em reais nunca junto de "frete" sem dizer o que é: o total vem
+     sempre detalhado — "R$ X no total (produto R$ Y, frete R$ Z)" ou
+     "(produto R$ Y, frete grátis)"; sem frete confirmado, "frete a confirmar".
    Nada inventado: sem o preço do link, não há economia calculada. */
 import { naoEAlternativa } from "@/lib/alternativa";
 import { NOME_PLAYER, type PlayerAfiliado } from "@/lib/campeao-segmento";
-import type { OfertaGarimpo, ResultadoGarimpo } from "@/lib/garimpo-cliente";
+import {
+  compararPorCustoTotal,
+  custoTotalDoGarimpo,
+  type OfertaGarimpo,
+  type ResultadoGarimpo,
+} from "@/lib/garimpo-cliente";
 
 export const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
@@ -29,6 +39,12 @@ export type OfertaPlacar = {
   /** "seu": o produto do próprio link (Amazon/Shopee). */
   relacao: "seu" | "mesmo" | "parecido" | "busca";
   preco: number;
+  /** Frete confirmado pela fonte (null: não confirmado). */
+  freteGratis: boolean | null;
+  custoFrete: number | null;
+  /** Custo total (produto + frete) quando o frete é conhecido; null
+      quando o total é desconhecido — nunca vence frete grátis. */
+  total: number | null;
   titulo: string;
   imagem: string | null;
   /** Link de afiliado pronto (Amazon/Shopee); no Mercado Livre, o endereço
@@ -65,6 +81,9 @@ function paraPlacar(player: PlayerAfiliado, o: OfertaGarimpo): OfertaPlacar {
     id: o.id,
     relacao: o.relacao,
     preco: o.preco,
+    freteGratis: o.freteGratis ?? null,
+    custoFrete: o.custoFrete ?? null,
+    total: custoTotalDoGarimpo(o),
     titulo: o.titulo,
     imagem: o.imagem,
     link: o.link,
@@ -77,6 +96,14 @@ function paraPlacar(player: PlayerAfiliado, o: OfertaGarimpo): OfertaPlacar {
 const maisBarato = <T extends { preco: number }>(l: T[]) =>
   [...l].sort((a, b) => a.preco - b.preco)[0] ?? null;
 
+/** A mais barata pelo CUSTO TOTAL (produto + frete); total desconhecido
+    vai por último e nunca vence frete grátis. */
+const maisBaratoNoTotal = <
+  T extends Pick<OfertaGarimpo, "preco" | "freteGratis" | "custoFrete">,
+>(
+  l: T[],
+) => [...l].sort(compararPorCustoTotal)[0] ?? null;
+
 /** Estado de um player do garimpo (Amazon/Shopee) para o placar. O player
     do próprio link mostra o produto do link quando nada do mesmo produto
     sai mais barato. */
@@ -87,9 +114,9 @@ export function estadoDoGarimpo(
   ehOrigem: boolean,
 ): EstadoPlayer {
   const ofertas = r?.ofertas ?? [];
-  const mesmo = maisBarato(ofertas.filter((o) => o.relacao === "mesmo"));
-  const parecido = maisBarato(ofertas.filter((o) => o.relacao === "parecido"));
-  const busca = maisBarato(ofertas.filter((o) => o.relacao === "busca"));
+  const mesmo = maisBaratoNoTotal(ofertas.filter((o) => o.relacao === "mesmo"));
+  const parecido = maisBaratoNoTotal(ofertas.filter((o) => o.relacao === "parecido"));
+  const busca = maisBaratoNoTotal(ofertas.filter((o) => o.relacao === "busca"));
   const seu =
     ehOrigem && r?.original.link && r.original.preco != null
       ? ({
@@ -97,6 +124,10 @@ export function estadoDoGarimpo(
           id: "seu",
           relacao: "seu",
           preco: r.original.preco,
+          /* O link colado não traz frete: o total dele é desconhecido. */
+          freteGratis: null,
+          custoFrete: null,
+          total: null,
           titulo: r.original.titulo ?? "O produto do seu link",
           imagem: r.original.imagem,
           link: r.original.link,
@@ -106,7 +137,10 @@ export function estadoDoGarimpo(
         } satisfies OfertaPlacar)
       : null;
   let melhor: OfertaPlacar | null = mesmo ? paraPlacar(player, mesmo) : null;
-  if (seu && (!melhor || melhor.preco >= seu.preco - CENTAVO)) melhor = seu;
+  /* O "seu" vence quando nada do mesmo produto sai mais barato NO TOTAL;
+     total desconhecido nunca desbanca o link colado. */
+  if (seu && (!melhor || melhor.total == null || melhor.total >= seu.preco - CENTAVO))
+    melhor = seu;
   if (!melhor && parecido) melhor = paraPlacar(player, parecido);
   if (!melhor && busca) melhor = paraPlacar(player, busca);
   return {
@@ -137,6 +171,9 @@ export function estadoDoMercadoLivre(
           id: m.url,
           relacao: "busca",
           preco: m.preco,
+          freteGratis: null,
+          custoFrete: null,
+          total: null,
           titulo: m.nome,
           imagem: m.imagem,
           link: m.url,
@@ -180,8 +217,16 @@ export function vereditoDoGarimpo(referencia: number | null, estados: EstadoPlay
     .filter(
       (o): o is OfertaPlacar => !!o && o.relacao === "parecido" && !!o.link && parecidoIndicavel(o),
     );
-  const melhorMesmo = maisBarato(mesmos);
-  const melhorParecido = maisBarato(parecidos);
+  const melhorMesmo = maisBaratoNoTotal(mesmos);
+  const melhorParecido = maisBaratoNoTotal(parecidos);
+  /** "R$ 82,69 no total (produto R$ 72,69, frete R$ 10,00)" ou
+      "R$ 60,00 no total (produto R$ 60,00, frete grátis)". */
+  const detalheTotal = (o: OfertaPlacar) =>
+    o.total != null
+      ? `${brl(o.total)} no total (produto ${brl(o.preco)}, ${
+          o.freteGratis === true ? "frete grátis" : `frete ${brl(o.custoFrete as number)}`
+        })`
+      : `${brl(o.preco)} no produto (frete a confirmar)`;
   /* Quem ainda não foi comparado (os 3, inclusive o Mercado Livre). */
   const naoConsultados = estados.filter((e) => e.status === "nao_consultado");
   const pendentes = naoConsultados.length
@@ -189,26 +234,34 @@ export function vereditoDoGarimpo(referencia: number | null, estados: EstadoPlay
     : "";
 
   if (referencia != null) {
-    if (melhorMesmo && melhorMesmo.preco < referencia - CENTAVO) {
-      const economia = referencia - melhorMesmo.preco;
+    /* Economia no CUSTO TOTAL (produto + frete), contra o preço do link:
+       o frete do link não é conhecido, então a economia anunciada é o
+       piso garantido — nunca maior do que a real. Sem total conhecido,
+       não há economia anunciada. */
+    if (melhorMesmo && melhorMesmo.total != null && melhorMesmo.total < referencia - CENTAVO) {
+      const economia = Math.round((referencia - melhorMesmo.total) * 100) / 100;
       return {
         tipo: "economia",
         oferta: melhorMesmo,
         economia,
         similar: false,
-        titulo: `Economize ${brl(economia)} ${naPlayer(melhorMesmo.player)}!`,
-        subtitulo: "Mesmo produto, conferido pela foto. Economia no produto.",
+        titulo: `Economize ${brl(economia)} no total ${naPlayer(melhorMesmo.player)}!`,
+        subtitulo: `Mesmo produto, conferido pela foto. ${detalheTotal(melhorMesmo)}.`,
       };
     }
-    if (melhorParecido && melhorParecido.preco <= referencia - 2) {
-      const economia = referencia - melhorParecido.preco;
+    if (
+      melhorParecido &&
+      melhorParecido.total != null &&
+      melhorParecido.total <= referencia - 2
+    ) {
+      const economia = Math.round((referencia - melhorParecido.total) * 100) / 100;
       return {
         tipo: "economia",
         oferta: melhorParecido,
         economia,
         similar: true,
-        titulo: `Economize até ${brl(economia)} ${naPlayer(melhorParecido.player)} com modelo similar.`,
-        subtitulo: "Não é idêntico ao seu: veja o que muda antes de comprar.",
+        titulo: `Economize até ${brl(economia)} no total ${naPlayer(melhorParecido.player)} com modelo similar.`,
+        subtitulo: `Não é idêntico ao seu: veja o que muda antes de comprar. ${detalheTotal(melhorParecido)}.`,
       };
     }
     if (carregando)
@@ -226,7 +279,7 @@ export function vereditoDoGarimpo(referencia: number | null, estados: EstadoPlay
       return {
         tipo: "melhor_preco",
         titulo: "Você já encontrou o melhor preço!",
-        subtitulo: `O anúncio que você colou já é o melhor preço nesta análise: conferi ${conferidas} ${conferidas === 1 ? "oferta" : "ofertas"} pela foto ${onde} e nenhuma do mesmo produto saiu mais barata.${pendentes}`,
+        subtitulo: `O anúncio que você colou já é o melhor preço nesta análise: conferi ${conferidas} ${conferidas === 1 ? "oferta" : "ofertas"} pela foto ${onde} e nenhuma do mesmo produto saiu mais barata no total.${pendentes}`,
       };
     }
     return { tipo: "nenhum" };
@@ -236,8 +289,11 @@ export function vereditoDoGarimpo(referencia: number | null, estados: EstadoPlay
     return {
       tipo: "melhor_do_mesmo",
       oferta: melhorMesmo,
-      titulo: `Melhor preço do mesmo produto: ${brl(melhorMesmo.preco)} ${naPlayer(melhorMesmo.player)}`,
-      subtitulo: "Não consegui ler o preço do seu link para calcular a economia.",
+      titulo:
+        melhorMesmo.total != null
+          ? `Melhor preço do mesmo produto: ${brl(melhorMesmo.total)} no total ${naPlayer(melhorMesmo.player)}`
+          : `Melhor preço do mesmo produto: ${brl(melhorMesmo.preco)} ${naPlayer(melhorMesmo.player)} (frete a confirmar)`,
+      subtitulo: `Não consegui ler o preço do seu link para calcular a economia. ${detalheTotal(melhorMesmo)}.`,
     };
   if (carregando)
     return {

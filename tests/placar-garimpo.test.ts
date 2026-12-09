@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import type { ResultadoGarimpo } from "@/lib/garimpo-cliente";
+import { melhorDoMesmo, type ResultadoGarimpo } from "@/lib/garimpo-cliente";
 import {
   chipsDoMuda,
   estadoDoGarimpo,
@@ -68,13 +68,18 @@ describe("veredito do garimpo", () => {
     const shopee = estadoDoGarimpo(
       "shopee",
       "pronto",
-      resultado([oferta({ preco: 72.69 })]),
+      resultado([oferta({ preco: 72.69, freteGratis: true })]),
       false,
     );
     const v = vereditoDoGarimpo(74.98, [shopee, naoConsultado("amazon")]);
     expect(v.tipo).toBe("economia");
     if (v.tipo !== "economia") return;
-    expect(n(v.titulo)).toBe("Economize R$ 2,29 na Shopee!");
+    expect(n(v.titulo)).toBe("Economize R$ 2,29 no total na Shopee!");
+    expect(n(v.subtitulo)).toBe(
+      "Mesmo produto, conferido pela foto. R$ 72,69 no total (produto R$ 72,69, frete grátis).",
+    );
+    expect(v.economia).toBe(2.29);
+    expect(v.oferta.total).toBe(72.69);
     expect(v.similar).toBe(false);
     expect(vencedorDoPlacar(v, [shopee])).toBe("shopee");
   });
@@ -108,6 +113,7 @@ describe("veredito do garimpo", () => {
         oferta({
           relacao: "parecido",
           preco: 60,
+          freteGratis: true,
           qualidade: "equivalente",
           muda: "Cor: amarelo -> rosa",
         }),
@@ -118,7 +124,10 @@ describe("veredito do garimpo", () => {
     expect(v.tipo).toBe("economia");
     if (v.tipo === "economia") {
       expect(v.similar).toBe(true);
-      expect(n(v.titulo)).toBe("Economize até R$ 14,98 na Shopee com modelo similar.");
+      expect(n(v.titulo)).toBe("Economize até R$ 14,98 no total na Shopee com modelo similar.");
+      expect(n(v.subtitulo)).toBe(
+        "Não é idêntico ao seu: veja o que muda antes de comprar. R$ 60,00 no total (produto R$ 60,00, frete grátis).",
+      );
     }
   });
 
@@ -168,6 +177,181 @@ describe("veredito do garimpo", () => {
       false,
     );
     expect(vereditoDoGarimpo(74.98, [busca]).tipo).toBe("nenhum");
+  });
+});
+
+describe("economia no custo total (produto + frete)", () => {
+  const amazonPronto = (ofertas: ResultadoGarimpo["ofertas"]) =>
+    estadoDoGarimpo(
+      "amazon",
+      "pronto",
+      { ...resultado(ofertas), player: "amazon" },
+      false,
+    );
+
+  test("(a) produto mais barato com frete caro PERDE para produto mais caro com frete grátis", () => {
+    const shopee = estadoDoGarimpo(
+      "shopee",
+      "pronto",
+      resultado([
+        oferta({ id: "frete-caro", preco: 50, freteGratis: false, custoFrete: 30 }),
+      ]),
+      false,
+    );
+    const amazon = amazonPronto([
+      oferta({
+        marketplace: "amazon",
+        id: "frete-gratis",
+        preco: 60,
+        freteGratis: true,
+        link: "https://www.amazon.com.br/dp/B000000001?tag=melhoresc0fff-20",
+      }),
+    ]);
+    const v = vereditoDoGarimpo(100, [shopee, amazon]);
+    expect(v.tipo).toBe("economia");
+    if (v.tipo !== "economia") return;
+    expect(v.oferta.player).toBe("amazon");
+    expect(v.economia).toBe(40);
+    expect(n(v.titulo)).toBe("Economize R$ 40,00 no total na Amazon!");
+    expect(n(v.subtitulo)).toBe(
+      "Mesmo produto, conferido pela foto. R$ 60,00 no total (produto R$ 60,00, frete grátis).",
+    );
+    expect(vencedorDoPlacar(v, [shopee, amazon])).toBe("amazon");
+  });
+
+  test("(a) melhorDoMesmo ordena pelo total, não pelo preço do produto", () => {
+    const r = resultado([
+      oferta({ id: "frete-caro", preco: 50, freteGratis: false, custoFrete: 30 }),
+      oferta({ id: "frete-gratis", preco: 60, freteGratis: true }),
+    ]);
+    expect(melhorDoMesmo(r)?.id).toBe("frete-gratis");
+    const e = estadoDoGarimpo("shopee", "pronto", r, false);
+    expect(e.melhor?.id).toBe("frete-gratis");
+    expect(e.melhor?.total).toBe(60);
+  });
+
+  test("(b) frete desconhecido nunca vence frete grátis", () => {
+    const desconhecido = estadoDoGarimpo(
+      "shopee",
+      "pronto",
+      resultado([oferta({ preco: 40, freteGratis: null, custoFrete: null })]),
+      false,
+    );
+    const gratis = amazonPronto([
+      oferta({
+        marketplace: "amazon",
+        preco: 50,
+        freteGratis: true,
+        link: "https://www.amazon.com.br/dp/B000000001?tag=melhoresc0fff-20",
+      }),
+    ]);
+    const v = vereditoDoGarimpo(100, [desconhecido, gratis]);
+    expect(v.tipo).toBe("economia");
+    if (v.tipo !== "economia") return;
+    expect(v.oferta.player).toBe("amazon");
+    expect(v.economia).toBe(50);
+    const r = resultado([
+      oferta({ id: "desconhecido", preco: 40, freteGratis: null, custoFrete: null }),
+      oferta({ id: "gratis", preco: 50, freteGratis: true }),
+    ]);
+    expect(melhorDoMesmo(r)?.id).toBe("gratis");
+  });
+
+  test("(b) frete pago sem valor conhecido também não vence frete grátis", () => {
+    const pagoSemValor = estadoDoGarimpo(
+      "shopee",
+      "pronto",
+      resultado([oferta({ preco: 40, freteGratis: false, custoFrete: null })]),
+      false,
+    );
+    const gratis = amazonPronto([
+      oferta({
+        marketplace: "amazon",
+        preco: 50,
+        freteGratis: true,
+        link: "https://www.amazon.com.br/dp/B000000001?tag=melhoresc0fff-20",
+      }),
+    ]);
+    const v = vereditoDoGarimpo(100, [pagoSemValor, gratis]);
+    expect(v.tipo).toBe("economia");
+    if (v.tipo !== "economia") return;
+    expect(v.oferta.player).toBe("amazon");
+  });
+
+  test("(b) só com frete desconhecido, não há economia anunciada", () => {
+    const shopee = estadoDoGarimpo(
+      "shopee",
+      "pronto",
+      resultado([oferta({ preco: 40, freteGratis: null, custoFrete: null })]),
+      false,
+    );
+    expect(vereditoDoGarimpo(100, [shopee]).tipo).toBe("melhor_preco");
+  });
+
+  test("(c) a economia anunciada é no total: frete pago diminui a economia", () => {
+    const shopee = estadoDoGarimpo(
+      "shopee",
+      "pronto",
+      resultado([oferta({ preco: 72.69, freteGratis: false, custoFrete: 10 })]),
+      false,
+    );
+    const v = vereditoDoGarimpo(100, [shopee]);
+    expect(v.tipo).toBe("economia");
+    if (v.tipo !== "economia") return;
+    expect(v.economia).toBe(17.31);
+    expect(n(v.titulo)).toBe("Economize R$ 17,31 no total na Shopee!");
+    expect(n(v.subtitulo)).toBe(
+      "Mesmo produto, conferido pela foto. R$ 82,69 no total (produto R$ 72,69, frete R$ 10,00).",
+    );
+  });
+
+  test("(c) mais barato no produto mas mais caro no total NÃO é economia", () => {
+    const shopee = estadoDoGarimpo(
+      "shopee",
+      "pronto",
+      resultado([oferta({ preco: 70, freteGratis: false, custoFrete: 40 })]),
+      false,
+    );
+    expect(vereditoDoGarimpo(100, [shopee]).tipo).toBe("melhor_preco");
+  });
+
+  test("(c) sem preço do link, o melhor do mesmo mostra o total", () => {
+    const shopee = estadoDoGarimpo(
+      "shopee",
+      "pronto",
+      resultado([oferta({ preco: 60, freteGratis: true })]),
+      false,
+    );
+    const v = vereditoDoGarimpo(null, [shopee]);
+    expect(v.tipo).toBe("melhor_do_mesmo");
+    if (v.tipo !== "melhor_do_mesmo") return;
+    expect(n(v.titulo)).toBe("Melhor preço do mesmo produto: R$ 60,00 no total na Shopee");
+    expect(n(v.subtitulo)).toContain("R$ 60,00 no total (produto R$ 60,00, frete grátis).");
+  });
+
+  test("(c) parecido com frete pago: economia no total, com os dois números", () => {
+    const shopee = estadoDoGarimpo(
+      "shopee",
+      "pronto",
+      resultado([
+        oferta({
+          relacao: "parecido",
+          preco: 60,
+          freteGratis: false,
+          custoFrete: 15,
+          qualidade: "equivalente",
+          muda: "Cor: amarelo -> rosa",
+        }),
+      ]),
+      false,
+    );
+    const v = vereditoDoGarimpo(100, [shopee]);
+    expect(v.tipo).toBe("economia");
+    if (v.tipo !== "economia") return;
+    expect(v.similar).toBe(true);
+    expect(v.economia).toBe(25);
+    expect(n(v.titulo)).toBe("Economize até R$ 25,00 no total na Shopee com modelo similar.");
+    expect(n(v.subtitulo)).toContain("R$ 75,00 no total (produto R$ 60,00, frete R$ 15,00).");
   });
 });
 

@@ -109,11 +109,43 @@ export function limparGarimpo(r: unknown, player: PlayerGarimpo): ResultadoGarim
   };
 }
 
-/** Mais barato do mesmo produto (conferido pela foto). */
+/** Custo total do garimpo: preço do produto + frete confirmado. Frete
+    desconhecido (não confirmado pela fonte, ou pago sem valor conhecido):
+    null — o total desconhecido nunca vence o frete grátis. */
+export function custoTotalDoGarimpo(
+  o: Pick<OfertaGarimpo, "preco" | "freteGratis" | "custoFrete">,
+): number | null {
+  if (o.freteGratis === true) return Math.round(o.preco * 100) / 100;
+  if (
+    o.freteGratis === false &&
+    typeof o.custoFrete === "number" &&
+    Number.isFinite(o.custoFrete) &&
+    o.custoFrete > 0
+  )
+    return Math.round((o.preco + o.custoFrete) * 100) / 100;
+  return null;
+}
+
+/** Ordem por custo total: total conhecido primeiro (menor total vence);
+    total desconhecido por último, desempatado pelo preço do produto. */
+export function compararPorCustoTotal(
+  a: Pick<OfertaGarimpo, "preco" | "freteGratis" | "custoFrete">,
+  b: Pick<OfertaGarimpo, "preco" | "freteGratis" | "custoFrete">,
+): number {
+  const ta = custoTotalDoGarimpo(a);
+  const tb = custoTotalDoGarimpo(b);
+  if ((ta == null) !== (tb == null)) return ta == null ? 1 : -1;
+  if (ta != null && tb != null && ta !== tb) return ta - tb;
+  return a.preco - b.preco;
+}
+
+/** Mais barato do mesmo produto (conferido pela foto), pelo CUSTO TOTAL
+    (produto + frete): frete desconhecido nunca vence frete grátis. */
 export function melhorDoMesmo(r: ResultadoGarimpo | null): OfertaGarimpo | null {
   return (
-    (r?.ofertas ?? []).filter((o) => o.relacao === "mesmo").sort((a, b) => a.preco - b.preco)[0] ??
-    null
+    (r?.ofertas ?? [])
+      .filter((o) => o.relacao === "mesmo")
+      .sort(compararPorCustoTotal)[0] ?? null
   );
 }
 
