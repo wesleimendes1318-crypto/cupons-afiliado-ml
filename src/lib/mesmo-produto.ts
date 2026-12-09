@@ -9,11 +9,18 @@
    depois pela extensão, na conta do Weslei, só para as opções escolhidas.
 
    Regras de "mesmo produto" e de escolha são as mesmas de
-   extensao/comparador.js (testadas lá com node --test). */
+   extensao/comparador.js (testadas lá com node --test).
+
+   Escolha pelo CUSTO TOTAL (B3, 09/12/2026): a opção mais barata é a de
+   menor preço menos cupom MAIS frete (shipping.cost da lista oficial, o
+   frete que o comprador paga). Frete pago sem valor conhecido nunca passa
+   na frente de frete grátis: o total desconhecido ordena por último. É o
+   que o FAQ do site promete ("a recomendação olha o custo total"). */
 
 import { anunciosPeloGoogle, type AnuncioGoogle } from "@/lib/busca-google";
 import { ErroApiMl, mlGet } from "@/lib/ml-api";
 import { pecaNoLugarDoAparelho } from "@/lib/conferir-produto";
+import { custoTotalDaOferta, ordenarPorCustoTotal } from "@/lib/internacional";
 
 /* ------------------------------------------------------------- textos */
 
@@ -202,6 +209,8 @@ export type Opcao = {
     minimo: number | null;
     vence: string | null;
   } | null;
+  /* Economia no custo total contra o anúncio colado (total dele menos total
+     da opção); sem total conhecido, no preço após cupom. */
   ganho: number;
   finalAtual: number;
   motivo: "mais_barata" | "tem_cupom";
@@ -212,6 +221,12 @@ export type Opcao = {
   nomeCatalogo: string | null;
   /* true frete grátis, false frete pago, null a API não disse. */
   freteGratis: boolean | null;
+  /* Valor do frete da lista oficial (shipping.cost). null quando grátis ou
+     desconhecido. */
+  custoFrete: number | null;
+  /* Custo total: preço após cupom + frete conhecido. null = frete pago sem
+     valor conhecido (total desconhecido, ordena por último). */
+  total: number | null;
   /* Outro anúncio da MESMA loja do link colado, mais barato. */
   mesmaLoja?: boolean;
   /* Loja oficial da marca no marketplace (official_store_id na lista de
@@ -252,6 +267,8 @@ export type Comparacao = {
     nomeCatalogo: string | null;
     porNome: boolean;
     freteGratis: boolean | null;
+    custoFrete: number | null;
+    total: number | null;
     mesmaLoja?: boolean;
     lojaOficial?: boolean | null;
   }[];
@@ -272,6 +289,7 @@ type Candidato = {
   achadoNaBusca: boolean;
   catalogo: string;
   freteGratis: boolean | null;
+  custoFrete: number | null;
   lojaOficial: boolean | null;
 };
 
@@ -444,6 +462,16 @@ export function freteDaOferta(o: Record<string, unknown>): boolean | null {
   return null;
 }
 
+/** Valor do frete da lista oficial (shipping.cost), em reais. null quando
+ *  grátis (cost 0 ou free_shipping) ou desconhecido (sem cost). Junto com
+ *  freteDaOferta, alimenta o custo total da oferta. */
+export function custoFreteDaOferta(o: Record<string, unknown>): number | null {
+  const sh = (o["shipping"] ?? {}) as { cost?: unknown };
+  const custo = typeof sh.cost === "number" ? sh.cost : Number.NaN;
+  if (!Number.isFinite(custo) || custo <= 0) return null;
+  return Math.round(custo * 100) / 100;
+}
+
 /* COMO ACHAR O MESMO PRODUTO, SEJA QUAL FOR O LINK COLADO.
 
    O cliente não sabe se o link é de catálogo (/p/MLB...), de produto de
@@ -565,6 +593,140 @@ async function catalogoDoAnuncio(
   return null;
 }
 
+/* ------------------------------------------------------- escolha por total */
+
+/** O que a escolha precisa saber de cada candidato (sem nomes nem cupons do
+ *  banco: só números, para dar para testar sem API nem banco). */
+export type CandidatoEscolha = {
+  item: string;
+  url: string;
+  preco: number;
+  sellerId: number;
+  /** Desconto do cupom desta oferta neste preço (0 sem cupom). */
+  economiaCupom: number;
+  achadoNaBusca: boolean;
+  catalogo: string;
+  freteGratis: boolean | null;
+  custoFrete: number | null;
+  lojaOficial: boolean | null;
+  /** Outro anúncio da MESMA loja do link colado. */
+  mesmaLoja: boolean;
+  /** É o próprio anúncio colado. */
+  ehItemAtual: boolean;
+};
+
+/** Opção já escolhida, sem nome de loja, cupom detalhado nem imagem: o motor
+ *  completa esses dados depois. `total` é o custo total (final + frete) e
+ *  `ganho` é a economia no custo total contra o anúncio colado. */
+export type OpcaoEscolhida = {
+  item: string;
+  url: string;
+  sellerId: number;
+  preco: number;
+  economia: number;
+  final: number;
+  total: number | null;
+  ganho: number;
+  motivo: Opcao["motivo"];
+  achadoNaBusca: boolean;
+  catalogo: string;
+  freteGratis: boolean | null;
+  custoFrete: number | null;
+  mesmaLoja: boolean;
+  lojaOficial: boolean | null;
+};
+
+export type ContextoEscolha = {
+  /** Preço do anúncio colado (página), para a regra da mesma loja. */
+  precoAtual: number | null;
+  /** Preço do anúncio colado após o cupom dele. */
+  finalAtual: number;
+  /** Custo total do anúncio colado (null = frete pago sem valor conhecido). */
+  totalAtual: number | null;
+  /** Desconto do cupom do anúncio colado (0 sem cupom). */
+  economiaAqui: number;
+  /** Frete do anúncio colado (false = pago). */
+  freteAqui: boolean | null;
+};
+
+const arredonda = (v: number) => Math.round(v * 100) / 100;
+
+/** Compara duas opções pelo custo total. Custo desconhecido (frete pago sem
+ *  valor) vai depois de todo custo conhecido: nunca passa na frente de uma
+ *  com frete grátis. Desempate pelo preço após cupom e, por último, pelo
+ *  cupom. */
+export function compararPorCustoTotal(
+  a: { total: number | null; final: number; economia: number },
+  b: { total: number | null; final: number; economia: number },
+): number {
+  if ((a.total == null) !== (b.total == null)) return a.total == null ? 1 : -1;
+  if (a.total != null && b.total != null && a.total !== b.total) return a.total - b.total;
+  return a.final - b.final || (b.economia > 0 ? 1 : 0) - (a.economia > 0 ? 1 : 0);
+}
+
+/** Escolha das opções (B3, 09/12/2026): mais barata por pelo menos R$ 2 no
+ *  CUSTO TOTAL, ou com cupom quando a loja do cliente não tem (sem sair mais
+ *  cara no total). Nunca a própria loja. Frete pago nunca vira recomendação
+ *  quando o anúncio do cliente tem frete grátis (proteção que já existia).
+ *  Sem total conhecido dos dois lados, o ganho cai para o preço após cupom,
+ *  mas a ordem continua pelo total: frete pago sem valor fica por último. */
+export function escolherOpcoes(
+  candidatos: CandidatoEscolha[],
+  ctx: ContextoEscolha,
+): OpcaoEscolhida[] {
+  const porLoja = new Map<number, OpcaoEscolhida>();
+  for (const c of candidatos) {
+    /* Mesma loja do link colado: só entra quando é OUTRO anúncio dela mais
+       barato (Camelo, 25/09: R$ 78,54 x R$ 86,90 no anúncio colado). */
+    if (c.ehItemAtual) continue;
+    if (c.mesmaLoja && !(ctx.precoAtual != null && ctx.precoAtual - c.preco >= 0.5)) continue;
+    const final = arredonda(c.preco - c.economiaCupom);
+    const total = custoTotalDaOferta({
+      final,
+      freteGratis: c.freteGratis,
+      custoFrete: c.custoFrete,
+    });
+    const ganhoTotal =
+      total != null && ctx.totalAtual != null ? arredonda(ctx.totalAtual - total) : null;
+    const ganho = ganhoTotal ?? arredonda(ctx.finalAtual - final);
+    const temCupom = c.economiaCupom > 0;
+    let motivo: Opcao["motivo"] | null = null;
+    if (ganho >= 2) motivo = "mais_barata";
+    else if (
+      !ctx.economiaAqui &&
+      temCupom &&
+      (total != null && ctx.totalAtual != null
+        ? total <= ctx.totalAtual
+        : final <= ctx.finalAtual)
+    )
+      motivo = "tem_cupom";
+    if (!motivo) continue;
+    /* Frete pago nunca vira recomendação (a não ser que o anúncio do cliente
+       também tenha frete pago): fica só na tabela, marcado. */
+    if (c.freteGratis === false && ctx.freteAqui !== false) continue;
+    const opcao: OpcaoEscolhida = {
+      item: c.item,
+      url: c.url,
+      sellerId: c.sellerId,
+      preco: c.preco,
+      economia: c.economiaCupom,
+      final,
+      total,
+      ganho: Math.max(ganho, 0),
+      motivo,
+      achadoNaBusca: c.achadoNaBusca,
+      catalogo: c.catalogo,
+      freteGratis: c.freteGratis,
+      custoFrete: c.custoFrete,
+      mesmaLoja: c.mesmaLoja,
+      lojaOficial: c.lojaOficial,
+    };
+    const atual = porLoja.get(c.sellerId);
+    if (!atual || compararPorCustoTotal(opcao, atual) < 0) porLoja.set(c.sellerId, opcao);
+  }
+  return [...porLoja.values()].sort(compararPorCustoTotal).slice(0, 3);
+}
+
 export async function compararMesmoProduto(
   url: string,
   dica: DicaAnuncio = {},
@@ -667,6 +829,7 @@ export async function compararMesmoProduto(
           /* FRETE (Weslei, 25/09): R$ 57 com frete pago saía mais caro que
              R$ 86,90 com frete grátis. */
           freteGratis: freteDaOferta(o),
+          custoFrete: custoFreteDaOferta(o),
           lojaOficial: "official_store_id" in o ? o["official_store_id"] != null : null,
         });
       }
@@ -734,35 +897,46 @@ export async function compararMesmoProduto(
       };
     }
 
-    /* 4. Escolha: mais barata por pelo menos R$ 2, ou com cupom quando a loja
-          do cliente não tem (sem sair mais cara). Nunca a própria loja. */
-    const porLoja = new Map<number, Opcao>();
+    /* 4. Escolha pelo CUSTO TOTAL (B3): mais barata por pelo menos R$ 2 no
+          total, ou com cupom quando a loja do cliente não tem (sem sair mais
+          cara no total). Nunca a própria loja. */
     /* Mesma loja do link colado: só entra quando é OUTRO anúncio dela mais
        barato (Camelo, 25/09: R$ 78,54 x R$ 86,90 no anúncio colado). */
     const foraDaComparacao = (c: Candidato) =>
       c.item === itemAtual ||
       (ehMinhaLoja(c.sellerId) && !(preco != null && preco - c.preco >= 0.5));
-    for (const c of candidatos) {
-      if (foraDaComparacao(c)) continue;
-      const cupom = cupomDe(c.sellerId);
-      const economia = economiaDoCupom(cupom, c.preco) ?? 0;
-      const final = Math.round((c.preco - economia) * 100) / 100;
-      const ganho = Math.round((finalAtual - final) * 100) / 100;
-      const temCupom = economia > 0;
-      let motivo: Opcao["motivo"] | null = null;
-      if (ganho >= 2) motivo = "mais_barata";
-      else if (!economiaAqui && temCupom && final <= finalAtual) motivo = "tem_cupom";
-      if (!motivo) continue;
-      /* Frete pago nunca vira recomendação (a não ser que o anúncio do cliente
-         também tenha frete pago): fica só na tabela, marcado. */
-      if (c.freteGratis === false && freteAqui !== false) continue;
-      const opcao: Opcao = {
+    const custoFreteAqui = minha?.custoFrete ?? null;
+    const totalAtual = custoTotalDaOferta({
+      final: finalAtual,
+      freteGratis: freteAqui,
+      custoFrete: custoFreteAqui,
+    });
+    const opcoes = escolherOpcoes(
+      candidatos.map((c) => ({
         item: c.item,
         url: c.url,
-        vendedor: nomes.get(c.sellerId) ?? null,
         preco: c.preco,
-        economia,
-        final,
+        sellerId: c.sellerId,
+        economiaCupom: economiaDoCupom(cupomDe(c.sellerId), c.preco) ?? 0,
+        achadoNaBusca: c.achadoNaBusca,
+        catalogo: c.catalogo,
+        freteGratis: c.freteGratis,
+        custoFrete: c.custoFrete,
+        lojaOficial: c.lojaOficial,
+        mesmaLoja: Boolean(ehMinhaLoja(c.sellerId)),
+        ehItemAtual: c.item === itemAtual,
+      })),
+      { precoAtual: preco, finalAtual, totalAtual, economiaAqui, freteAqui },
+    ).map((e): Opcao => {
+      const cupom = cupomDe(e.sellerId);
+      const temCupom = e.economia > 0;
+      return {
+        item: e.item,
+        url: e.url,
+        vendedor: nomes.get(e.sellerId) ?? null,
+        preco: e.preco,
+        economia: e.economia,
+        final: e.final,
         cupom:
           temCupom && cupom
             ? {
@@ -773,30 +947,45 @@ export async function compararMesmoProduto(
                 vence: cupom.vence,
               }
             : null,
-        ganho: Math.max(ganho, 0),
+        ganho: e.ganho,
         finalAtual,
-        motivo,
-        achadoNaBusca: c.achadoNaBusca,
-        imagem: fichas.get(c.catalogo)?.imagem ?? null,
-        nomeCatalogo: fichas.get(c.catalogo)?.nome ?? null,
-        freteGratis: c.freteGratis,
-        mesmaLoja: Boolean(ehMinhaLoja(c.sellerId)),
-        lojaOficial: c.lojaOficial,
+        motivo: e.motivo,
+        achadoNaBusca: e.achadoNaBusca,
+        imagem: fichas.get(e.catalogo)?.imagem ?? null,
+        nomeCatalogo: fichas.get(e.catalogo)?.nome ?? null,
+        freteGratis: e.freteGratis,
+        custoFrete: e.custoFrete,
+        total: e.total,
+        mesmaLoja: e.mesmaLoja,
+        lojaOficial: e.lojaOficial,
       };
-      const atual = porLoja.get(c.sellerId);
-      if (!atual || opcao.final < atual.final) porLoja.set(c.sellerId, opcao);
-    }
-    const opcoes = [...porLoja.values()]
-      .sort((a, b) => a.final - b.final || (b.cupom ? 1 : 0) - (a.cupom ? 1 : 0))
-      .slice(0, 3);
-
+    });
+    /* Referências pelo custo total também: a tabela mostra quanto o cliente
+       pagaria a mais em cada loja, com o frete dentro. */
     const refPorLoja = new Map<number, NonNullable<Comparacao["referencias"]>[number]>();
     for (const c of candidatos) {
       if (foraDaComparacao(c)) continue;
       const cupom = cupomDe(c.sellerId);
-      const final = Math.round((c.preco - (economiaDoCupom(cupom, c.preco) ?? 0)) * 100) / 100;
+      const economia = economiaDoCupom(cupom, c.preco) ?? 0;
+      const final = arredonda(c.preco - economia);
+      const total = custoTotalDaOferta({
+        final,
+        freteGratis: c.freteGratis,
+        custoFrete: c.custoFrete,
+      });
       const atual = refPorLoja.get(c.sellerId);
-      if (atual && atual.final <= final) continue;
+      if (
+        atual &&
+        compararPorCustoTotal(
+          { total, final, economia },
+          { total: atual.total, final: atual.final, economia: 0 },
+        ) >= 0
+      )
+        continue;
+      const diferenca =
+        total != null && totalAtual != null
+          ? arredonda(total - totalAtual)
+          : arredonda(final - finalAtual);
       refPorLoja.set(c.sellerId, {
         vendedor: nomes.get(c.sellerId) ?? null,
         preco: c.preco,
@@ -806,23 +995,25 @@ export async function compararMesmoProduto(
         nomeCatalogo: fichas.get(c.catalogo)?.nome ?? null,
         porNome: c.achadoNaBusca,
         freteGratis: c.freteGratis,
+        custoFrete: c.custoFrete,
+        total,
         mesmaLoja: Boolean(ehMinhaLoja(c.sellerId)),
         lojaOficial: c.lojaOficial,
-        diferenca: Math.round((final - finalAtual) * 100) / 100,
-        cupom: economiaDoCupom(cupom, c.preco) ? (cupom?.desconto ?? null) : null,
+        diferenca,
+        cupom: economia ? (cupom?.desconto ?? null) : null,
       });
     }
-    const referencias = [...refPorLoja.values()].sort((a, b) => a.final - b.final).slice(0, 6);
+    const referencias = ordenarPorCustoTotal([...refPorLoja.values()]).slice(0, 6);
 
     trilha.push(
-      `catalogos=${catalogos.join(",")} ofertas=${candidatos.length} final-aqui=${finalAtual} frete-conhecido=${candidatos.filter((c) => c.freteGratis != null).length} frete-aqui=${freteAqui}`,
+      `catalogos=${catalogos.join(",")} ofertas=${candidatos.length} final-aqui=${finalAtual} total-aqui=${totalAtual ?? "?"} frete-conhecido=${candidatos.filter((c) => c.freteGratis != null).length} frete-aqui=${freteAqui}`,
     );
     /* Cada loja vista e o que ela daria, para conferir depois por que uma
        loja não virou opção. */
     for (const c of [...candidatos].sort((a, b) => a.preco - b.preco).slice(0, 30)) {
       const cupom = cupomDe(c.sellerId);
       trilha.push(
-        `loja ${nomes.get(c.sellerId) ?? c.sellerId} ${c.item} R$${c.preco} frete=${c.freteGratis == null ? "?" : c.freteGratis ? "gratis" : "pago"} cupom=${cupom ? cupom.desconto : "-"} final=${Math.round((c.preco - (economiaDoCupom(cupom, c.preco) ?? 0)) * 100) / 100}`,
+        `loja ${nomes.get(c.sellerId) ?? c.sellerId} ${c.item} R$${c.preco} frete=${c.freteGratis == null ? "?" : c.freteGratis ? "gratis" : "pago"} cupom=${cupom ? cupom.desconto : "-"} final=${Math.round((c.preco - (economiaDoCupom(cupom, c.preco) ?? 0)) * 100) / 100} total=${custoTotalDaOferta({ final: Math.round((c.preco - (economiaDoCupom(cupom, c.preco) ?? 0)) * 100) / 100, freteGratis: c.freteGratis, custoFrete: c.custoFrete }) ?? "?"}`,
       );
     }
     return {
