@@ -8,9 +8,12 @@
    candidato com essa descricao, pela foto e pelo titulo. So passa o que ela
    disser que e igual com confianca alta. Candidato sem foto nao passa: sem
    imagem nao da para garantir (caso real: capinha com borda preta x capinha
-   toda transparente). */
+   toda transparente). A foto sozinha nao decide mais (09/12, N1): o titulo
+   e os atributos confirmam (segundo sinal) e a confianca minima e 90, com
+   a faixa 80-89 em quarentena (vira parecido, nunca recomendado). */
 
-import { travaDeComparacao } from "@/lib/modelo-titulo";
+import { diferencaDeModelo, travaDeComparacao } from "@/lib/modelo-titulo";
+import { voltagemDoTexto } from "@/lib/voltagem";
 
 export type Anuncio = {
   titulo?: string | null | undefined;
@@ -33,7 +36,12 @@ type Resultado =
 /* gemini-2.5-flash-lite saiu (27/09: 404 "no longer available to new
    users") e so gastava a vaga do segundo modelo. */
 const MODELOS = ["gemini-flash-lite-latest", "gemini-2.5-flash", "gemini-flash-latest"];
-const CONFIANCA_MINIMA = 80;
+/* CONFIANCA MINIMA 90 (regra aprovada pelo Weslei em 25/09,
+   docs/regras/comparacao.md: "sempre com confianca minima de 90"). A faixa
+   80-89 e QUARENTENA: o candidato vira parecido e nunca e recomendado como
+   melhor escolha (ver `vereditoFinal`). */
+export const CONFIANCA_MINIMA = 90;
+export const CONFIANCA_QUARENTENA = 80;
 
 /* ROUPA E FOTO IGUAL (Weslei, 27/09): o agasalho "Basic 3s" colado e o
    "Woven 3 Listras" da loja oficial tinham a MESMA foto oficial (mesma pessoa,
@@ -551,6 +559,70 @@ async function guardarVereditos(
   }
 }
 
+/* SEGUNDO SINAL (09/12, N1): a foto diz se o candidato PARECE o mesmo
+   produto; o titulo e os atributos confirmam se ELE E o mesmo. Foto
+   sozinha nao decide mais: mesma foto com outro modelo (iPhone 15 x 16),
+   outra voltagem ou outra marca/versao derruba o igual, diga a IA o que
+   disser. */
+export type SegundoSinal = { ok: boolean; motivo: string | null; descartar: boolean };
+
+export function segundoSinal(original: Anuncio, candidato: Anuncio): SegundoSinal {
+  const trava = travaDeComparacao(original.titulo, candidato.titulo);
+  if (trava && "descartar" in trava)
+    return { ok: false, motivo: trava.descartar, descartar: true };
+  if (trava) return { ok: false, motivo: trava.muda, descartar: false };
+  const modelo = diferencaDeModelo(original.titulo, candidato.titulo);
+  if (modelo) return { ok: false, motivo: modelo, descartar: false };
+  const texto = (a: Anuncio) => [a.titulo, a.fatos].filter(Boolean).join(" ");
+  const vo = voltagemDoTexto(texto(original));
+  const vc = voltagemDoTexto(texto(candidato));
+  if (vo && vc && vo !== vc && vo !== "bivolt" && vc !== "bivolt")
+    return { ok: false, motivo: `Voltagem: ${vo} V -> ${vc} V`, descartar: false };
+  return { ok: true, motivo: null, descartar: false };
+}
+
+export type VereditoFoto = {
+  igual: boolean;
+  confianca: number;
+  parecido?: boolean;
+  mesmaFoto?: boolean;
+  motivo: string;
+};
+
+/** Veredito final do candidato: foto + segundo sinal + faixa de confianca.
+    - confianca < 80: nao e igual (mantem o parecido que a foto deu);
+    - 80-89 (quarentena): vira parecido, nunca igual, nunca recomendado;
+    - 90+ com o segundo sinal reprovando: nao e igual (parecido, salvo
+      descarte: outra marca ou peca no lugar do aparelho nem parecido e);
+    - 90+ com o segundo sinal aprovando: mesmo produto. */
+export function vereditoFinal(
+  original: Anuncio,
+  candidato: Anuncio,
+  v: VereditoFoto,
+): { igual: boolean; parecido: boolean; motivo: string } {
+  if (!v.igual) return { igual: false, parecido: v.parecido === true, motivo: v.motivo };
+  if (v.confianca < CONFIANCA_QUARENTENA)
+    return {
+      igual: false,
+      parecido: v.parecido === true,
+      motivo: `confianca ${v.confianca} abaixo do minimo ${CONFIANCA_MINIMA}: ${v.motivo}`.slice(0, 140),
+    };
+  if (v.confianca < CONFIANCA_MINIMA)
+    return {
+      igual: false,
+      parecido: true,
+      motivo: `quarentena (confianca ${v.confianca} entre ${CONFIANCA_QUARENTENA} e ${CONFIANCA_MINIMA - 1}): ${v.motivo}`.slice(0, 140),
+    };
+  const s = segundoSinal(original, candidato);
+  if (!s.ok)
+    return {
+      igual: false,
+      parecido: !s.descartar,
+      motivo: [s.motivo, v.motivo].filter(Boolean).join("; ").slice(0, 140),
+    };
+  return { igual: true, parecido: false, motivo: v.motivo };
+}
+
 export async function conferirMesmoProduto(
   original: Anuncio & { chave?: string | null | undefined },
   candidatos: Array<Anuncio & { chave?: string | null | undefined }>,
@@ -667,6 +739,17 @@ export async function conferirMesmoProduto(
       a.parecido = true;
       if (!/\bmodelo\b/i.test(a.motivo)) a.motivo = [t.muda, a.motivo].filter(Boolean).join("; ");
     }
+  }
+  /* QUARENTENA + SEGUNDO SINAL (09/12, N1): vale tambem para o veredito
+     guardado (igual com 80-89, de antes da regra) e para o veredito novo.
+     A foto sozinha nao basta: titulo e atributos confirmam. Em quarentena
+     o candidato vira parecido e nunca entra em `iguais`. */
+  for (const a of avaliacao) {
+    if (!a.igual) continue;
+    const f = vereditoFinal(original, lista[a.indice] ?? {}, a);
+    a.igual = f.igual;
+    a.parecido = f.parecido;
+    a.motivo = f.motivo;
   }
   const iguais = avaliacao
     .filter((a) => a.igual && a.confianca >= CONFIANCA_MINIMA && !a.semFoto)

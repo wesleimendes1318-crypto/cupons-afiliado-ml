@@ -1273,7 +1273,7 @@ export default function BuscaPorLink({
             link: soAfiliado(r.link, alvo),
             codigo: null,
             erro: null,
-            analise: analiseSoComAfiliado(r.analise),
+            analise: analiseSoComAfiliado(r.analise, alvo),
             comparado_em: r.comparadoEm,
           });
           setFase("pronto");
@@ -1352,7 +1352,7 @@ export default function BuscaPorLink({
         /* Só link de afiliado (meli.la) chega à tela; o resto vira o botão que
            gera o link no clique. */
         const linha = cru
-          ? { ...cru, link: soAfiliado(cru.link, alvo), analise: analiseSoComAfiliado(cru.analise) }
+          ? { ...cru, link: soAfiliado(cru.link, alvo), analise: analiseSoComAfiliado(cru.analise, alvo) }
           : null;
 
         if (linha?.status === "processando") {
