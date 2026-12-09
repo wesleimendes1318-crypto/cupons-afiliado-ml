@@ -3,7 +3,15 @@ import { describe, expect, test } from "bun:test";
 import { marketplaceDe } from "@/lib/afiliado";
 import { arteDaBusca, ARTE_NEUTRA, arteDaCategoria } from "@/lib/artes";
 import { produtosDaBusca } from "@/lib/busca-sugestoes";
-import { faixaDaNota, idsDoEndereco, mesclarSemRepetir } from "@/lib/busca-resultados";
+import {
+  custoTotalDoCartao,
+  faixaDaNota,
+  idsDoEndereco,
+  mesclarSemRepetir,
+  ordenarRecomendados,
+  ordenarResultados,
+  pontuacaoRecomendada,
+} from "@/lib/busca-resultados";
 
 describe("resultados da busca por texto", () => {
   test("o mesmo anúncio do site e do catálogo vira um cartão só", () => {
@@ -78,3 +86,94 @@ describe("resultados da busca por texto", () => {
     expect(r.map((x) => x.titulo)).toEqual(["Apple iPhone 15 128 GB"]);
   });
 });
+
+describe("Recomendados por custo total (09/12)", () => {
+  const cartao = (
+    nome: string,
+    preco: number | null,
+    resto: {
+      frete?: number | null;
+      freteGratis?: boolean | null;
+      lojaOficial?: boolean;
+      maisVendido?: number | null;
+      economia?: number | null;
+    } = {},
+  ) => ({ nome, preco, avaliacao: null, ...resto });
+
+  test("custo total: preço + frete; sem frete conhecido, total estimado", () => {
+    expect(custoTotalDoCartao({ preco: 100, freteGratis: true })).toEqual({
+      total: 100,
+      confirmado: true,
+    });
+    expect(custoTotalDoCartao({ preco: 100, frete: 35 })).toEqual({
+      total: 135,
+      confirmado: true,
+    });
+    expect(custoTotalDoCartao({ preco: 100, freteGratis: false })).toEqual({
+      total: 100,
+      confirmado: false,
+    });
+    expect(custoTotalDoCartao({ preco: null, freteGratis: true })).toEqual({
+      total: null,
+      confirmado: false,
+    });
+  });
+
+  test("R$ 20 mais barato no produto com R$ 35 de frete fica atrás do frete grátis", () => {
+    const lista = [
+      cartao("mais barato no produto", 100, { frete: 35, freteGratis: false }),
+      cartao("frete grátis", 120, { freteGratis: true }),
+    ];
+    expect(ordenarRecomendados(lista).map((x) => x.nome)).toEqual([
+      "frete grátis",
+      "mais barato no produto",
+    ]);
+  });
+
+  test("frete pago de valor desconhecido também perde para o frete grátis", () => {
+    const lista = [
+      cartao("frete desconhecido", 100, { freteGratis: false }),
+      cartao("frete grátis", 120, { freteGratis: true }),
+    ];
+    expect(ordenarRecomendados(lista).map((x) => x.nome)).toEqual([
+      "frete grátis",
+      "frete desconhecido",
+    ]);
+  });
+
+  test("total desconhecido ordena por último, mesmo sendo o mais barato no produto", () => {
+    const lista = [
+      cartao("total desconhecido", 50, { freteGratis: false }),
+      cartao("total confirmado", 100, { freteGratis: true }),
+    ];
+    expect(ordenarRecomendados(lista).map((x) => x.nome)).toEqual([
+      "total confirmado",
+      "total desconhecido",
+    ]);
+    /* Na pontuação direta, a mesma posição com total estimado é pior. */
+    expect(pontuacaoRecomendada(0, { totalEstimado: true })).toBeGreaterThan(
+      pontuacaoRecomendada(0, {}),
+    );
+  });
+
+  test("bônus de nota, mais vendido e loja oficial continuam valendo", () => {
+    /* Mesmo total, o com bônus passa na frente. */
+    const lista = [
+      cartao("sem bônus", 100, { freteGratis: true }),
+      cartao("com bônus", 100, { freteGratis: true, lojaOficial: true, maisVendido: 5 }),
+    ];
+    expect(ordenarRecomendados(lista).map((x) => x.nome)).toEqual(["com bônus", "sem bônus"]);
+  });
+
+  test("menor preço continua existindo como opção separada, pelo preço do produto", () => {
+    const lista = [
+      cartao("mais barato no produto", 100, { frete: 35, freteGratis: false }),
+      cartao("frete grátis", 120, { freteGratis: true }),
+    ];
+    expect(ordenarResultados(lista, "menor-preco").map((x) => x.nome)).toEqual([
+      "mais barato no produto",
+      "frete grátis",
+    ]);
+  });
+});
+
