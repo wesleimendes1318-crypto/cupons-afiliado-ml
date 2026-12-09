@@ -73,3 +73,15 @@ describe("best-seller index seeds (09/12, alternative feed)", () => {
     expect(r[0]).toEqual({ produto: "MLB1", nome: "Echo Dot 5ª Geração", posicao: 1 });
   });
 });
+
+describe("origin of an offer (09/12, continuous audit)", () => {
+  test("rows carry their source; the alternative leg stamps catalogo", async () => {
+    const { linhasDoAcervo, guardarNoAcervo } = await import("../src/lib/acervo");
+    expect(linhasDoAcervo("Echo Dot 5", [base] as never)[0]!.origem).toBe("api");
+    expect(linhasDoAcervo("Echo Dot 5", [base] as never, "catalogo")[0]!.origem).toBe("catalogo");
+    const enviadas: unknown[] = [];
+    const db = { rpc: async (_nome: string, args: unknown) => { enviadas.push(args); return 0; } };
+    await guardarNoAcervo(db as never, "Echo Dot 5", [base] as never, "catalogo");
+    expect(((enviadas[0] as { p_linhas: { origem: string }[] }).p_linhas[0]!).origem).toBe("catalogo");
+  });
+});

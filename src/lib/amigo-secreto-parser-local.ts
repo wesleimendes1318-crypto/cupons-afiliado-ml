@@ -56,7 +56,10 @@ const CORES: Array<[RegExp, string]> = [
   [/\brose\b|rose gold/, "rose gold"],
 ];
 
-const CATEGORIAS: Categoria[] = [
+/* Showcase categories, exported for the stock audit (09/12): the same
+   keyword regexes that sort a gift term into a showcase sort a garimpo
+   term into the category the audit reports. */
+export const CATEGORIAS: Categoria[] = [
   {
     id: "academia",
     chaves: /academia|fitness|treino|\bgym\b|crossfit|corrida|legging|\btops?\b/,
@@ -134,7 +137,7 @@ const CATEGORIAS: Categoria[] = [
     /* 06/11: everyday clothes ("camiseta oversized masculina") had no showcase
        and ran as one raw search with 1 result. */
     id: "roupas",
-    chaves: /camiset|oversized|\bcamisa\b|\bpolo\b|bermuda|jeans|moletom|jaqueta|blusa|vestido|\bsaia\b|cropped|\bcalcas?\b|\bregata\b/,
+    chaves: /camiset|oversized|\bcamisa\b|\bpolo\b|bermuda|jeans|moletom|jaqueta|blusa|vestido|\bsaia\b|cropped|\bcalcas?\b|\bregata\b|\broupas?\b/,
     icone: "👕",
     titulo: (c) => (c.genero === "masculino" ? "Roupas masculinas" : c.genero === "feminino" ? "Roupas femininas" : "Roupas"),
     termos: (c) => {
@@ -276,7 +279,7 @@ const CATEGORIAS: Categoria[] = [
   },
   {
     id: "cozinha",
-    chaves: /cozinha|cafe\b|cafeteira|cha\b|vinho|drink|churrasco/,
+    chaves: /cozinha|cafe\b|cafeteira|cha\b|vinho|drink|churrasco|fritadeira|air fryer/,
     icone: "☕",
     titulo: () => "Cozinha, café e bebidas",
     termos: () => ["kit café", "caneca térmica", "kit churrasco", "taças de vinho", "prensa francesa"],
@@ -300,7 +303,7 @@ const CATEGORIAS: Categoria[] = [
   },
   {
     id: "eletronicos",
-    chaves: /fone|eletronic|tecnologia|caixa de som|smartwatch|carregador/,
+    chaves: /fone|eletronic|tecnologia|caixa de som|smartwatch|carregador|\becho\b|alexa/,
     icone: "🎧",
     titulo: () => "Eletrônicos e acessórios",
     termos: () => ["fone bluetooth", "caixa de som bluetooth", "smartwatch", "carregador portátil"],

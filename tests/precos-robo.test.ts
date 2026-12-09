@@ -139,6 +139,7 @@ describe("server-side buy-box prices (09/12, alternative feed)", () => {
     ]);
     expect(n).toBe(3);
     expect((upserts[0] as { produto: string }[]).map((l) => l.produto)).toEqual(["MLB1", "MLB2", "MLB5"]);
+    expect((upserts[0] as { origem: string }[]).map((l) => l.origem)).toEqual(["catalogo", "catalogo", "catalogo"]);
     expect(updates.map((u) => u.produto)).toEqual(["MLB1", "MLB2"]);
     /* Same winning listing keeps its shipping answer; a new one clears it. */
     expect((updates[0]?.args[0] as { frete_gratis: boolean | null }).frete_gratis).toBe(true);
@@ -146,3 +147,28 @@ describe("server-side buy-box prices (09/12, alternative feed)", () => {
     expect((updates[0]?.args[0] as { atualizado_em: string }).atualizado_em).toBeTruthy();
   });
 });
+
+  test("without the origem column the price is still stored (retry without it)", async () => {
+    const { gravarPrecosRobo } = await import("@/lib/precos-robo");
+    const tentativas: unknown[][] = [];
+    const db = {
+      from: (tabela: string) => {
+        const c: Record<string, (...a: unknown[]) => unknown> = {};
+        c.select = () => c;
+        c.in = () => Promise.resolve({ data: [], error: null });
+        c.upsert = (...a: unknown[]) => {
+          tentativas.push(a[0] as unknown[]);
+          // First call (with origem) fails: column does not exist yet.
+          if (tentativas.length === 1) return Promise.resolve({ error: { message: "column origem does not exist" } });
+          return Promise.resolve({ error: null });
+        };
+        c.update = () => ({ eq: () => Promise.resolve({ error: null }) });
+        void tabela;
+        return c;
+      },
+    };
+    const n = await gravarPrecosRobo(db as never, [{ produto: "MLB1", item: "MLB11", preco: 90 }]);
+    expect(n).toBe(1);
+    expect(tentativas.length).toBe(2);
+    expect((tentativas[1]![0] as { origem?: string }).origem).toBeUndefined();
+  });

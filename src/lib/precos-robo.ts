@@ -135,18 +135,24 @@ export async function gravarPrecosRobo(
   if (!boas.length) return 0;
   const agora = new Date().toISOString();
   try {
-    const { error } = await db.from("precos_robo").upsert(
-      boas.map((l) => ({
-        produto: l.produto,
-        item: l.item,
-        preco: l.preco,
-        loja_oficial: l.loja_oficial === true,
-        internacional: l.internacional === true,
-        lido_em: agora,
-      })),
-      { onConflict: "produto" },
-    );
-    if (error) return 0;
+    /* The origem column comes with migration 20261209230000; until it is
+       applied, the upsert without it still stores the price (the audit
+       reports the source as unknown meanwhile). */
+    const comOrigem = boas.map((l) => ({
+      produto: l.produto,
+      item: l.item,
+      preco: l.preco,
+      loja_oficial: l.loja_oficial === true,
+      internacional: l.internacional === true,
+      origem: "catalogo",
+      lido_em: agora,
+    }));
+    const { error } = await db.from("precos_robo").upsert(comOrigem, { onConflict: "produto" });
+    if (error) {
+      const semOrigem = comOrigem.map(({ origem: _o, ...r }) => r);
+      const retry = await db.from("precos_robo").upsert(semOrigem, { onConflict: "produto" });
+      if (retry.error) return 0;
+    }
     /* Fresh reference price for the searches' own stock; the extension's
        work list skips a best seller whose price is under 2 days old. */
     let atuais: Array<{ produto: string; item: string | null; frete_gratis: boolean | null }> = [];

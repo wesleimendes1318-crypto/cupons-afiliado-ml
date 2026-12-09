@@ -112,6 +112,7 @@ describe("alternative feed (09/12)", () => {
     const rpc = db.chamadas.find((c) => c.metodo === "acervo_guardar");
     expect(rpc).toBeDefined();
     expect(((rpc?.args[0] as { p_linhas: { produto: string }[] }).p_linhas).map((l) => l.produto)).toEqual(["MLB1"]);
+    expect(((rpc?.args[0] as { p_linhas: { origem: string }[] }).p_linhas).map((l) => l.origem)).toEqual(["catalogo"]);
     /* em_alta keeps its shipping answer only when the winner is the same listing. */
     const updates = db.chamadas.filter((c) => c.metodo === "update");
     expect(updates.length).toBe(2);
