@@ -100,6 +100,87 @@ async function preencherPrecos(db: Db, resposta: RespostaBusca): Promise<Respost
   }
 }
 
+/* ALTERNATIVA (09/12): the server writes buy-box prices itself. The
+   catalog read (/products/{id}) answers 200 with the winner's price, so the
+   discovery leg stores it here — same table the extension writes, same
+   12 h freshness the site serves. RLS is on with no policies; the server
+   (service role) writes, the site reads. Rows without a winner (variants)
+   are NOT written: the extension's work list still offers them, and a
+   product nobody sells must never gain a price from here. */
+export type LinhaPrecoRoboGravar = {
+  produto: string;
+  item: string | null;
+  preco: number | null;
+  loja_oficial?: boolean;
+  internacional?: boolean;
+};
+
+/** Upserts buy-box prices and refreshes the best sellers' reference price
+    (same as the extension's robo_precos_gravar: fresh price in
+    em_alta_catalogo, shipping kept only when the winning listing is the
+    same). Returns how many prices were stored. */
+export async function gravarPrecosRobo(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  db: any,
+  linhas: LinhaPrecoRoboGravar[],
+): Promise<number> {
+  const boas = linhas
+    .filter(
+      (l) =>
+        /^MLB\d+$/.test(l.produto) &&
+        l.preco != null && l.preco > 0 && l.preco < 10000000 &&
+        l.item != null && /^MLB\d+$/.test(l.item),
+    )
+    .slice(0, 20);
+  if (!boas.length) return 0;
+  const agora = new Date().toISOString();
+  try {
+    const { error } = await db.from("precos_robo").upsert(
+      boas.map((l) => ({
+        produto: l.produto,
+        item: l.item,
+        preco: l.preco,
+        loja_oficial: l.loja_oficial === true,
+        internacional: l.internacional === true,
+        lido_em: agora,
+      })),
+      { onConflict: "produto" },
+    );
+    if (error) return 0;
+    /* Fresh reference price for the searches' own stock; the extension's
+       work list skips a best seller whose price is under 2 days old. */
+    let atuais: Array<{ produto: string; item: string | null; frete_gratis: boolean | null }> = [];
+    try {
+      const { data } = await db
+        .from("em_alta_catalogo")
+        .select("produto,item,frete_gratis")
+        .in("produto", boas.map((l) => l.produto));
+      if (Array.isArray(data)) atuais = data as typeof atuais;
+    } catch {
+      /* without the current row the shipping answer is unknown: clear it */
+    }
+    const porProduto = new Map(atuais.map((a) => [a.produto, a]));
+    for (const l of boas) {
+      if (l.internacional) continue;
+      const atual = porProduto.get(l.produto);
+      await db
+        .from("em_alta_catalogo")
+        .update({
+          preco: l.preco,
+          item: l.item,
+          url: `https://www.mercadolivre.com.br/p/${l.produto}?pdp_filters=item_id%3A${l.item}`,
+          loja_oficial: l.loja_oficial === true,
+          frete_gratis: atual && atual.item === l.item ? atual.frete_gratis : null,
+          atualizado_em: agora,
+        })
+        .eq("produto", l.produto);
+    }
+    return boas.length;
+  } catch {
+    return 0;
+  }
+}
+
 /** Re-run a cached search that serves under 8 priced cards, if read > 30 min ago. */
 export function refazerCache(servidos: number, lidoEm: string | undefined, agora = Date.now()) {
   const t = lidoEm ? Date.parse(lidoEm) : NaN;

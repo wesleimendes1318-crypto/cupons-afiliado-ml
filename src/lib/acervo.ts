@@ -164,6 +164,44 @@ export async function pedirGarimpo(
   }
 }
 
+/* ALTERNATIVA (09/12): discovery seeds from the best-seller index
+   (em_alta_catalogo, ~14 mil produtos, 444 categorias). The stored price is
+   STALE (the index stopped on 23/11) and is never served and never filters:
+   the id only seeds a live /products/{id} read, which brings the current
+   identity and the buy-box price. No freshness filter here on purpose —
+   ids are stable, the live read is what refreshes. */
+export type SementeEmAlta = { produto: string; nome: string; posicao: number | null };
+
+export async function lerDoEmAlta(db: Db, termo: string, limite = 20): Promise<SementeEmAlta[]> {
+  const palavras = sem(termo)
+    .split(" ")
+    .filter((w) => w.length > 2 && !PALAVRAS_VAZIAS.has(w));
+  if (!palavras.length) return [];
+  /* Longest word narrows the read; tituloCombina checks the rest. */
+  const chave = curinga(palavras.reduce((a, b) => (b.length > a.length ? b : a)).replace(/s$/, ""));
+  try {
+    const { data } = await db
+      .from("em_alta_catalogo")
+      .select("produto,nome,posicao")
+      .ilike("nome", `%${chave}%`)
+      .order("posicao", { ascending: true, nullsFirst: false })
+      .limit(200);
+    const vistos = new Set<string>();
+    const out: SementeEmAlta[] = [];
+    for (const l of (data ?? []) as Array<{ produto: string | null; nome: string | null; posicao: number | null }>) {
+      const produto = String(l.produto ?? "");
+      if (!/^MLB\d+$/.test(produto) || vistos.has(produto)) continue;
+      if (!tituloCombina(termo, String(l.nome ?? ""))) continue;
+      vistos.add(produto);
+      out.push({ produto, nome: String(l.nome ?? ""), posicao: typeof l.posicao === "number" ? l.posicao : null });
+      if (out.length >= limite) break;
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 /* Garimpo finds (produtos_vistos): products already compared, with a real
    saving and confirmed free shipping. Shown with the price of the listing the
    link opens (preco + pdp item_id), never the cheaper store's price. */

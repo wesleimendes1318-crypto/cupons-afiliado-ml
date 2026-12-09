@@ -49,3 +49,27 @@ describe("acervo related reads", () => {
     expect(re.test("luminaria")).toBe(true);
   });
 });
+
+describe("best-seller index seeds (09/12, alternative feed)", () => {
+  test("ids match the term; stale rows are seeds too, never prices", async () => {
+    const { lerDoEmAlta } = await import("../src/lib/acervo");
+    const linhas = [
+      { produto: "MLB1", nome: "Echo Dot 5ª Geração", posicao: 1, atualizado_em: "2026-11-23T00:00:00Z" },
+      { produto: "MLB2", nome: "Echo Dot 5 com Alexa", posicao: 2, atualizado_em: "2026-11-23T00:00:00Z" },
+      { produto: "MLB3", nome: "Caixa de Som Bluetooth", posicao: 3, atualizado_em: "2026-11-23T00:00:00Z" },
+      { produto: "MLB1", nome: "Echo Dot 5ª Geração", posicao: 1, atualizado_em: "2026-11-23T00:00:00Z" },
+    ];
+    const db = {
+      from: () => ({
+        select: () => ({
+          ilike: () => ({
+            order: () => ({ limit: () => Promise.resolve({ data: linhas, error: null }) }),
+          }),
+        }),
+      }),
+    };
+    const r = await lerDoEmAlta(db as never, "echo dot 5");
+    expect(r.map((x) => x.produto)).toEqual(["MLB1", "MLB2"]);
+    expect(r[0]).toEqual({ produto: "MLB1", nome: "Echo Dot 5ª Geração", posicao: 1 });
+  });
+});

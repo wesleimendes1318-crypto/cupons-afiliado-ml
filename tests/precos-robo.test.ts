@@ -103,3 +103,46 @@ describe("cached search re-run when nearly empty (28/11)", () => {
     expect(refazerCache(3, undefined, agora)).toBe(true);
   });
 });
+
+describe("server-side buy-box prices (09/12, alternative feed)", () => {
+  test("stores only valid winner rows and refreshes the best sellers", async () => {
+    const { gravarPrecosRobo } = await import("@/lib/precos-robo");
+    const upserts: unknown[] = [];
+    const updates: { args: unknown[]; produto: string }[] = [];
+    const atuais = [{ produto: "MLB1", item: "MLB11", frete_gratis: true }];
+    const db = {
+      from: (tabela: string) => {
+        const c: Record<string, (...a: unknown[]) => unknown> = {};
+        c.select = () => c;
+        c.in = () => Promise.resolve({ data: atuais, error: null });
+        c.upsert = (...a: unknown[]) => {
+          upserts.push(a[0]);
+          return Promise.resolve({ error: null });
+        };
+        c.update = (...a: unknown[]) => ({
+          eq: (_col: string, v: string) => {
+            updates.push({ args: a, produto: v });
+            return Promise.resolve({ error: null });
+          },
+        });
+        void tabela;
+        return c;
+      },
+    };
+    const n = await gravarPrecosRobo(db as never, [
+      { produto: "MLB1", item: "MLB11", preco: 90, loja_oficial: true },
+      { produto: "MLB2", item: "MLB22", preco: 100 },
+      { produto: "MLB3", item: null, preco: 50 }, // no winner listing: not stored
+      { produto: "MLB4", item: "MLB44", preco: 0 }, // no price: not stored
+      { produto: "x", item: "MLB55", preco: 50 }, // not a catalog id: not stored
+      { produto: "MLB5", item: "MLB55", preco: 100, internacional: true }, // stored, but em_alta skips it
+    ]);
+    expect(n).toBe(3);
+    expect((upserts[0] as { produto: string }[]).map((l) => l.produto)).toEqual(["MLB1", "MLB2", "MLB5"]);
+    expect(updates.map((u) => u.produto)).toEqual(["MLB1", "MLB2"]);
+    /* Same winning listing keeps its shipping answer; a new one clears it. */
+    expect((updates[0]?.args[0] as { frete_gratis: boolean | null }).frete_gratis).toBe(true);
+    expect((updates[1]?.args[0] as { frete_gratis: boolean | null }).frete_gratis).toBeNull();
+    expect((updates[0]?.args[0] as { atualizado_em: string }).atualizado_em).toBeTruthy();
+  });
+});
