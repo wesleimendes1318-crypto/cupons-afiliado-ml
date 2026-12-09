@@ -252,8 +252,10 @@ function diasEntre(a: string | null | undefined, b: string | null | undefined): 
     dentro da margem, chega antes; sem o prazo conhecido dos dois lados, o
     prazo não desempata e vale a loja oficial. */
 function compararPeloVeredito(x: Opcao, y: Opcao): number {
-  const tx = totalDaOpcao(x) ?? x.preco;
-  const ty = totalDaOpcao(y) ?? y.preco;
+  /* Total desconhecido (frete pago sem valor, internacional sem tributos)
+     vai por último: nunca ordena como se o preço do produto fosse o total. */
+  const tx = totalDaOpcao(x) ?? Infinity;
+  const ty = totalDaOpcao(y) ?? Infinity;
   const d = tx - ty;
   if (Math.abs(d) >= MARGEM_DESEMPATE) return d;
   const px = x.prazoAte ?? null;
@@ -280,34 +282,46 @@ function mesmoVenceReferencia(m: Opcao, ref: Opcao | null): boolean {
 /** Frase calculada da melhor opção, sempre com os mesmos números da decisão:
     diferença no total contra a segunda opção, frete e prazo. Sem modelo. */
 function fraseDoMotivo(v: Opcao, s: Opcao | null, hoje: string): string {
-  const tv = totalDaOpcao(v) ?? v.preco;
+  /* Total só quando confirmado dos dois lados (frete pago sem valor ou
+     internacional sem tributos lidos não têm total): sem ele, a diferença é
+     no produto, nunca "no total" com o preço do produto. */
+  const tvTotal = totalDaOpcao(v);
+  const tsTotal = s ? totalDaOpcao(s) : null;
+  const noTotal = s == null ? tvTotal != null : tvTotal != null && tsTotal != null;
+  const tv = tvTotal ?? v.preco;
   const partes: string[] = [];
   let citouOficial = false;
   if (s) {
-    const ts = totalDaOpcao(s) ?? s.preco;
+    const ts = tsTotal ?? s.preco;
     const dif = Math.round((ts - tv) * 100) / 100;
+    const onde = noTotal ? "no total" : "no produto";
     if (dif >= MARGEM_DESEMPATE) {
-      partes.push(`${moeda(dif)} mais barato no total que a segunda opção`);
+      partes.push(`${moeda(dif)} mais barato ${onde} que a segunda opção`);
     } else if (dif <= -MARGEM_DESEMPATE) {
-      partes.push(`${moeda(-dif)} a mais no total que a segunda opção`);
+      partes.push(`${moeda(-dif)} a mais ${onde} que a segunda opção`);
       const vant = (v.vantagem ?? "").trim();
       if (vant) partes.push(`mas ${vant.slice(0, 100)}`);
     } else {
       /* diasEntre(v, s) > 0 = a vencedora chega antes que a segunda. */
       const antes = diasEntre(v.prazoAte ?? null, s.prazoAte ?? null);
+      const mesmo = noTotal ? "mesmo total" : "mesmo preço";
       if (antes != null && antes > 0) {
         partes.push(
-          `mesmo total que a segunda opção, mas chega ${antes === 1 ? "1 dia" : `${antes} dias`} antes`,
+          `${mesmo} que a segunda opção, mas chega ${antes === 1 ? "1 dia" : `${antes} dias`} antes`,
         );
       } else if (v.lojaOficial && !s.lojaOficial) {
-        partes.push("mesmo total que a segunda opção, escolhido por ser loja oficial");
+        partes.push(`${mesmo} que a segunda opção, escolhido por ser loja oficial`);
         citouOficial = true;
       } else {
-        partes.push("mesmo total que a segunda opção");
+        partes.push(`${mesmo} que a segunda opção`);
       }
     }
   } else {
-    partes.push(`melhor total entre as opções comparadas: ${moeda(tv)}`);
+    partes.push(
+      noTotal
+        ? `melhor total entre as opções comparadas: ${moeda(tv)}`
+        : `melhor preço entre as opções comparadas: ${moeda(tv)}`,
+    );
   }
   if (v.freteGratis === true) partes.push("com frete grátis");
   else if (v.freteGratis === false && v.custoFrete != null)
@@ -322,8 +336,13 @@ function fraseDoMotivo(v: Opcao, s: Opcao | null, hoje: string): string {
 
 /** Motivo da derrota da segunda opção, com os mesmos números da decisão. */
 function fraseDaDerrota(v: Opcao, s: Opcao): string {
-  const tv = totalDaOpcao(v) ?? v.preco;
-  const ts = totalDaOpcao(s) ?? s.preco;
+  /* Mesma base do motivo: total só com os dois confirmados; sem ele, a
+     diferença é no produto. */
+  const tvTotal = totalDaOpcao(v);
+  const tsTotal = totalDaOpcao(s);
+  const noTotal = tvTotal != null && tsTotal != null;
+  const tv = tvTotal ?? v.preco;
+  const ts = tsTotal ?? s.preco;
   const dif = Math.round((ts - tv) * 100) / 100;
   /* diasEntre(v, s) > 0 = a segunda chega depois que a vencedora. */
   const atraso = diasEntre(v.prazoAte ?? null, s.prazoAte ?? null);
@@ -331,16 +350,22 @@ function fraseDaDerrota(v: Opcao, s: Opcao): string {
     atraso != null && atraso > 0 ? (atraso === 1 ? "1 dia" : `${atraso} dias`) : null;
   if (dif >= MARGEM_DESEMPATE) {
     const difPreco = Math.round((s.preco - v.preco) * 100) / 100;
-    if (Math.abs(difPreco) < MARGEM_DESEMPATE && !v.internacional && !s.internacional)
+    if (
+      noTotal &&
+      Math.abs(difPreco) < MARGEM_DESEMPATE &&
+      !v.internacional &&
+      !s.internacional
+    )
       return `Perdeu por ${moeda(dif)} de frete${diasAtraso ? ` e chega ${diasAtraso} depois` : ""}.`;
-    return `Perdeu por ${moeda(dif)} no total${diasAtraso ? ` e chega ${diasAtraso} depois` : ""}.`;
+    return `Perdeu por ${moeda(dif)} ${noTotal ? "no total" : "no produto"}${diasAtraso ? ` e chega ${diasAtraso} depois` : ""}.`;
   }
   if (dif <= -MARGEM_DESEMPATE)
-    return `Custa ${moeda(-dif)} a menos no total, mas perde no custo-benefício para a melhor opção${diasAtraso ? ` e chega ${diasAtraso} depois` : ""}.`;
-  if (diasAtraso) return `Empatou no total, mas chega ${diasAtraso} depois.`;
+    return `Custa ${moeda(-dif)} a menos ${noTotal ? "no total" : "no produto"}, mas perde no custo-benefício para a melhor opção${diasAtraso ? ` e chega ${diasAtraso} depois` : ""}.`;
+  if (diasAtraso)
+    return `Empatou ${noTotal ? "no total" : "no produto"}, mas chega ${diasAtraso} depois.`;
   if (v.lojaOficial && !s.lojaOficial)
-    return "Empatou no total e no prazo, mas não é loja oficial.";
-  return "Empatou no total com a melhor opção.";
+    return `Empatou ${noTotal ? "no total" : "no produto"} e no prazo, mas não é loja oficial.`;
+  return `Empatou ${noTotal ? "no total" : "no produto"} com a melhor opção.`;
 }
 
 export function decisaoDaTela(
@@ -379,7 +404,9 @@ export function decisaoDaTela(
     colado ??
     (enviado
       ? null
-      : opcoes.filter((o) => o.tipo !== "parecido").sort((x, y) => x.preco - y.preco)[0]) ??
+      : opcoes
+          .filter((o) => o.tipo !== "parecido")
+          .sort((x, y) => (totalDaOpcao(x) ?? Infinity) - (totalDaOpcao(y) ?? Infinity))[0]) ??
     null;
   const tituloColado = ref?.titulo ?? null;
   const referencia = melhorMesmo ?? enviado;
@@ -443,8 +470,10 @@ export function decisaoDaTela(
 /** Escolha calculada (e a que vale na tela): a Melhor alternativa quando há
  *  (mais barata, muito parecida, sem frete pago, sem "vem menos"); senão o
  *  mesmo produto mais barato. O resumo sempre cita a outra opção. */
-export function escolhaCalculada(opcoes: Opcao[]): Ajuda | null {
-  const { colado, melhorMesmo, alternativa } = decisaoDaTela(opcoes);
+export function escolhaCalculada(opcoes: Opcao[], precos: number[] | null = null): Ajuda | null {
+  /* Mesma base da régua do bot (custosDoMesmoProduto da análise): sem ela,
+     a mediana da recomendação segura usa só as opções com link. */
+  const { colado, melhorMesmo, alternativa } = decisaoDaTela(opcoes, null, precos);
   const escolha = alternativa ?? melhorMesmo ?? opcoes[0];
   if (!escolha) return null;
   const frasesDoMesmo = (o: Opcao) =>
@@ -482,15 +511,18 @@ export function escolhaCalculada(opcoes: Opcao[]): Ajuda | null {
       `Não é idêntico: ${alternativa.muda ?? "muda um detalhe"}. ` +
       `Se fizer questão de exatamente o que você colou, o melhor é ${frasesDoMesmo(melhorMesmo)}.`;
   } else {
-    const tEscolha = totalDaOpcao(escolha) ?? escolha.preco;
-    const tColado = colado ? (totalDaOpcao(colado) ?? colado.preco) : null;
+    const tEscolhaTotal = totalDaOpcao(escolha);
+    const tColadoTotal = colado ? totalDaOpcao(colado) : null;
+    const menosNoTotal = tEscolhaTotal != null && tColadoTotal != null;
+    const tEscolha = tEscolhaTotal ?? escolha.preco;
+    const tColado = tColadoTotal ?? colado?.preco ?? null;
     const menos = tColado != null && escolha !== colado ? tColado - tEscolha : 0;
-    const comFrete = escolha.freteGratis === false && totalDaOpcao(escolha) != null;
+    const comFrete = escolha.freteGratis === false && tEscolhaTotal != null;
     resumo =
       [
         escolha.tipo === "colado"
           ? "O anúncio que você colou já é o melhor preço do mesmo produto"
-          : `Mesmo produto por ${moeda(escolha.preco)}${menos >= 0.5 ? `, ${moeda(menos)} a menos${comFrete ? " já com o frete" : ""}` : ""}`,
+          : `Mesmo produto por ${moeda(escolha.preco)}${menos >= 0.5 ? `, ${moeda(menos)} a menos${comFrete ? " já com o frete" : menosNoTotal ? "" : " no produto"}` : ""}`,
         escolha.freteGratis === true ? "com frete grátis" : null,
         comFrete
           ? `frete de ${moeda(escolha.custoFrete as number)} para o seu CEP à parte (total ${moeda(tEscolha)})`
@@ -571,11 +603,14 @@ type Resposta = {
 };
 
 /** Pede a análise; qualquer falha devolve a escolha calculada. */
-export async function ajudarAEscolher(opcoes: Opcao[]): Promise<Ajuda | null> {
-  const calculada = escolhaCalculada(opcoes);
+export async function ajudarAEscolher(
+  opcoes: Opcao[],
+  precos: number[] | null = null,
+): Promise<Ajuda | null> {
+  const calculada = escolhaCalculada(opcoes, precos);
   if (opcoes.length < 2) return calculada;
   const colado = opcoes.find((o) => o.tipo === "colado") ?? null;
-  const decisao = decisaoDaTela(opcoes);
+  const decisao = decisaoDaTela(opcoes, null, precos);
   /* FOTOS (Weslei, 28/09: "veja a foto, descrição, detalhes,
      características, preço"): até 7, o colado primeiro; a foto N do pedido é
      a opção de "foto": N. */

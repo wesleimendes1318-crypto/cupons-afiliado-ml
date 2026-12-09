@@ -712,7 +712,10 @@ export function escolherOpcoes(
       economia: c.economiaCupom,
       final,
       total,
-      ganho: Math.max(ganho, 0),
+      /* A economia exibida é só no total: com o total desconhecido (frete
+         pago sem valor), a diferença no produto não é economia — o frete
+         pode virar o jogo. A opção continua na tabela, sem "economiza". */
+      ganho: ganhoTotal != null ? Math.max(ganhoTotal, 0) : 0,
       motivo,
       achadoNaBusca: c.achadoNaBusca,
       catalogo: c.catalogo,

@@ -329,15 +329,20 @@ export type RotuloMl =
 export function rotuloMercadoLivre(
   menorMl: number | null,
   referencia: number | null,
-  outros: Array<{ player: PlayerAfiliado; preco: number }>,
+  outros: Array<{ player: PlayerAfiliado; preco: number; total?: number | null }>,
 ): RotuloMl {
   if (menorMl == null)
     return { tipo: "vazio", titulo: "Sem modelo compatível nesta análise", detalhe: null };
-  const outro = maisBarato(outros.filter((o) => o.player !== "mercadolivre"));
+  /* O outro player entra pelo custo que o cliente paga (total confirmado;
+     sem ele, o preço do produto). Comparar o produto do ML com o produto
+     do outro, quando o outro tem frete, dizia que o ML era mais caro mesmo
+     sendo mais barato no total — o contrário do veredito da mesma tela. */
+  const outro = [...outros.filter((o) => o.player !== "mercadolivre")]
+    .sort((a, b) => (a.total ?? a.preco) - (b.total ?? b.preco))[0] ?? null;
   if (
     referencia != null &&
     menorMl < referencia - CENTAVO &&
-    (!outro || menorMl <= outro.preco + CENTAVO)
+    (!outro || menorMl <= (outro.total ?? outro.preco) + CENTAVO)
   ) {
     return {
       tipo: "menor",
@@ -346,11 +351,12 @@ export function rotuloMercadoLivre(
     };
   }
   /* Mais caro (ou sem como comparar): a diferença para o menor conhecido. */
+  const baseOutro = outro ? (outro.total ?? outro.preco) : null;
   const base =
-    referencia != null && (!outro || referencia <= outro.preco)
+    referencia != null && (baseOutro == null || referencia <= baseOutro)
       ? { preco: referencia, texto: "do que você viu" }
       : outro
-        ? { preco: outro.preco, texto: `que ${naPlayer(outro.player)}` }
+        ? { preco: baseOutro as number, texto: `que ${naPlayer(outro.player)}` }
         : null;
   const diferenca = base && menorMl > base.preco + CENTAVO ? menorMl - base.preco : null;
   return {

@@ -15,6 +15,8 @@ export type LinhaPrecoRobo = {
   loja_oficial: boolean | null;
   internacional: boolean | null;
   sem_vendedor?: boolean | null;
+  /** Quando o robô leu este preço (precos_robo.lido_em). */
+  lido_em?: string | null;
 };
 
 export function aplicarPrecosDoRobo(
@@ -37,6 +39,7 @@ export function aplicarPrecosDoRobo(
         ...r,
         item: l.item,
         preco,
+        precoLidoEm: l.lido_em ?? null,
         url: `https://www.mercadolivre.com.br/p/${r.produto}?pdp_filters=item_id%3A${l.item}`,
         freteGratis: null,
         lojaOficial: l.loja_oficial === true,
@@ -84,7 +87,7 @@ async function preencherPrecos(db: Db, resposta: RespostaBusca): Promise<Respost
   try {
     const { data, error } = await db
       .from("precos_robo")
-      .select("produto,item,preco,loja_oficial,internacional,sem_vendedor")
+      .select("produto,item,preco,loja_oficial,internacional,sem_vendedor,lido_em")
       .in("produto", ids)
       .gte("lido_em", new Date(Date.now() - PRECO_ROBO_HORAS * 3600_000).toISOString());
     if (error || !Array.isArray(data) || !data.length) return resposta;

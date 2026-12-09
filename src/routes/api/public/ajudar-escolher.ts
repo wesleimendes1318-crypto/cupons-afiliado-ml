@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 
 import { ajudarAEscolher, opcoesDaAnalise } from "@/lib/ajudar-escolher";
+import { custosDoMesmoProduto } from "@/lib/preco-suspeito";
 import {
   analiseSoComAfiliadoVerificada,
   carregarCodigosAfiliado,
@@ -80,7 +81,7 @@ export const Route = createFileRoute("/api/public/ajudar-escolher")({
         const limpa = await analiseSoComAfiliadoVerificada(analise, p.url_alvo ?? null, codigos);
         const link = await soAfiliadoVerificado(p.link, { codigos });
         const opcoes = opcoesDaAnalise(limpa ?? {}, link);
-        const ajuda = await ajudarAEscolher(opcoes);
+        const ajuda = await ajudarAEscolher(opcoes, custosDoMesmoProduto(limpa));
         if (!ajuda) return json(request, { erro: "Sem opções com link para comparar." }, 404);
         const resposta = {
           escolha: {

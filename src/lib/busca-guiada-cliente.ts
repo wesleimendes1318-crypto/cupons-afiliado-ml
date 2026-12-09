@@ -15,6 +15,9 @@ export type Resultado = {
   imagem: string | null;
   preco: number | null;
   url: string;
+  /* Quando o robô leu este preço (precos_robo.lido_em): o cartão mostra a
+     hora da leitura do preço, não a da resposta guardada (J1). */
+  precoLidoEm?: string | null;
   freteGratis?: boolean | null;
   lojaOficial?: boolean;
   /* Economia medida contra as outras ofertas do mesmo produto (R$). */

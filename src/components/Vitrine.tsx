@@ -374,6 +374,12 @@ function Cartao({ i, trilho = false, menorTotal = null }: { i: ItemVitrine; tril
      "Até R$ X de desconto" (não é idêntico, por isso o "Até"). */
   const temAlternativa = (i.alt_economia ?? 0) > (temEconomia ? (i.economia ?? 0) : 0);
   const preco = temEconomia ? i.melhor_preco : i.preco;
+  /* A economia do selo é a diferença entre os dois preços do cartão: a
+     guardada pode ser no custo total (com frete) e não batia com eles. */
+  const economiaExibida =
+    temEconomia && i.preco != null && preco != null
+      ? Math.round((i.preco - preco) * 100) / 100
+      : null;
   /* Selo do motivo do ranking (Fase 2): "Menor total" ou "Maior economia no
      total", nunca só "desconto". Sem motivo, sem selo. */
   const motivo = motivoDoRanking(
@@ -450,10 +456,11 @@ function Cartao({ i, trilho = false, menorTotal = null }: { i: ItemVitrine; tril
               Até {brl(i.alt_economia)} de desconto
             </span>
           ) : (
-            temEconomia && (
+            temEconomia &&
+            (economiaExibida ?? 0) > 0 && (
               <span className="inline-flex max-w-full items-center gap-0.5 rounded-full bg-success/15 px-1.5 py-0.5 text-[10px] font-bold leading-tight text-success">
                 <TrendingDown className="size-3 shrink-0" aria-hidden="true" />
-                {brl(i.economia)} a menos
+                {brl(economiaExibida)} a menos
               </span>
             )
           )}

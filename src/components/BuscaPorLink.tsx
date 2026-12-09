@@ -70,7 +70,11 @@ import {
 } from "@/lib/alternativa";
 import { SeloCep, useCepDestino, type Regiao } from "@/components/CepDestino";
 import { AvisosDoPrazo, FiltroPrazo, usePrazos } from "@/components/FiltroPrazo";
-import { precoMuitoAbaixo, semOfertasImpossiveis } from "@/lib/preco-suspeito";
+import {
+  custosDoMesmoProduto,
+  precoMuitoAbaixo,
+  semOfertasImpossiveis,
+} from "@/lib/preco-suspeito";
 import { vantagensDaOferta, type OfertaComVantagens } from "@/lib/vantagens-oferta";
 import { seguraParaRecomendar } from "@/lib/recomendacao-segura";
 import { aplicarPrazo, obterHojeBrasilia } from "@/lib/prazo-entrega";
@@ -2822,11 +2826,13 @@ function Resultado({
   const totalColado =
     precoColado == null || coladoIncompleto
       ? null
-      : a?.freteGratis === false && a?.custoFrete != null && a.custoFrete > 0
-        ? Math.round(
-            (precoColado + a.custoFrete + (tributosValidos(a?.tributosEstimados) ?? 0)) * 100,
-          ) / 100
-        : Math.round((precoColado + (tributosValidos(a?.tributosEstimados) ?? 0)) * 100) / 100;
+      : a?.freteGratis === false && (a?.custoFrete == null || a.custoFrete <= 0)
+        ? null
+        : a?.freteGratis === false && a?.custoFrete != null && a.custoFrete > 0
+          ? Math.round(
+              (precoColado + a.custoFrete + (tributosValidos(a?.tributosEstimados) ?? 0)) * 100,
+            ) / 100
+          : Math.round((precoColado + (tributosValidos(a?.tributosEstimados) ?? 0)) * 100) / 100;
   /* Custo de cada linha da tabela (as mesmas de linhasLojas) para o cliente:
      produto + frete conhecido. Base do aviso "preço muito abaixo" e da régua
      de recomendação segura (18/10). */
@@ -2834,10 +2840,10 @@ function Resultado({
     totalColado,
     ...alternativas
       .filter((o) => !destinoDaLoja(o.link, o.semAfiliado || o.mesmaPagina).mesmaPagina)
-      .map((o) => totalDaLoja(o) ?? o.final),
+      .map((o) => totalDaLoja(o)),
     ...refsBase
       .filter((r) => !destinoDaLoja(r.link, r.semAfiliado).mesmaPagina)
-      .map((r) => totalDaLoja(r) ?? r.final),
+      .map((r) => totalDaLoja(r)),
   ].filter((p): p is number => p != null);
   const candidatas = [
     ...alternativas.map((o, i) => ({
@@ -3045,7 +3051,12 @@ function Resultado({
       semLink ? null : link,
     );
     if (!opcoes.length) return null;
-    const decisao = decisaoDaTela(opcoes);
+    /* Mesma base da régua do bot (custosDoMesmoProduto da análise). */
+    const decisao = decisaoDaTela(
+      opcoes,
+      null,
+      custosDoMesmoProduto(a as unknown as Record<string, unknown>),
+    );
     const vencedor = decisao.alternativa ?? decisao.melhorMesmo ?? opcoes[0] ?? null;
     return { decisao, vencedor };
   }, [a, leituraFalhou, link, semLink]);
@@ -6441,11 +6452,7 @@ function TodasAsLojas({
   /* Preço muito abaixo do resto (02/10, geladeira de ~R$ 5.000 por R$ 2.345 e
      R$ 3.400, sem frete grátis): olhar de especialista avisa antes da compra. */
   /* Pelo custo para o cliente (18/10): produto + frete de valor conhecido. */
-  const custo = (l: LinhaLoja) =>
-    custoTotalDaOferta(l) ??
-    (l.final != null && l.freteGratis === false && l.custoFrete != null && l.custoFrete > 0
-      ? Math.round((l.final + l.custoFrete) * 100) / 100
-      : l.final);
+  const custo = (l: LinhaLoja) => custoTotalDaOferta(l);
   const finais = ordem.map(custo).filter((v): v is number => v != null);
   const nota = (l: LinhaLoja) => avaliacoesValidas(l.avaliacoes);
   const comNota = ordem.filter((l) => nota(l)).length;
