@@ -358,7 +358,9 @@ export function useDetalhesProduto(
       vivo = false;
     };
   }, [produto, pronto]);
-  return { dados, doCatalogo, ficha };
+  /* Page data can arrive while the gallery request is being cleaned up.
+     Read ready data on every render, not only in the state initializer. */
+  return { dados, doCatalogo: pronto?.fotos ?? doCatalogo, ficha: pronto?.ficha ?? ficha };
 }
 
 function Painel({

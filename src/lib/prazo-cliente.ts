@@ -38,21 +38,22 @@ async function consultar(
       /* falha de rede: tenta de novo */
     }
     if (i >= tentativas.length) return null;
-    await espera(tentativas[i]!);
+    const atraso = tentativas[i];
+    if (atraso === undefined) return null;
+    await espera(atraso);
   }
 }
 
 /* 07/11: antes, falha ou item omitido virava null para sempre (pedidos nunca
    liberava). Agora só a resposta explícita do servidor fica guardada; o resto
-   mostra "Frete e prazo no anúncio" por ora e volta a ser pedido na próxima
+   permanece desconhecido por ora e volta a ser pedido na próxima
    vez que a tela pedir (rolagem, mais cartões, nova aba). */
 export async function enviar(cep: string, itens: string[], tentativas?: number[]) {
   const prazos = (await consultar(cep, itens, tentativas)) ?? {};
   for (const it of itens) {
     const k = chave(cep, it);
-    if (it in prazos) guardados.set(k, prazos[it] ?? null);
+    if (Object.hasOwn(prazos, it)) guardados.set(k, prazos[it] ?? null);
     else {
-      if (!guardados.has(k)) guardados.set(k, null);
       pedidos.delete(k);
     }
   }
@@ -69,8 +70,9 @@ function pedir(cep: string, item: string) {
   const k = chave(cep, item);
   if (pedidos.has(k)) return;
   pedidos.add(k);
-  if (!fila.has(cep)) fila.set(cep, new Set());
-  fila.get(cep)!.add(item);
+  const lote = fila.get(cep) ?? new Set<string>();
+  lote.add(item);
+  fila.set(cep, lote);
   agendado ??= setTimeout(() => {
     agendado = null;
     for (const [c, itens] of fila) {
@@ -112,7 +114,8 @@ export function usePrazosDosItens(itens: (string | null | undefined)[]): {
   if (cep)
     for (const it of lista) {
       const k = chave(cep, it);
-      if (guardados.has(k)) prazos.set(it, guardados.get(k)!);
+      const prazo = guardados.get(k);
+      if (prazo !== undefined) prazos.set(it, prazo);
     }
   return { cep, prazos };
 }

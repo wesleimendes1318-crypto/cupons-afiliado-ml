@@ -1,5 +1,10 @@
 # Roadmap
 
+## Monitoring reliability (2026-12-09)
+- [x] Verify and fix ready product data leaving the gallery loading.
+- [x] Verify and fix failed delivery checks being cached as confirmed missing dates.
+- [x] Run delivery regression tests and product gallery browser checks at 320 and 1280 px.
+
 - [x] Sincronizar as novas colunas de cupons
 - [x] Substituir a tabela por cards responsivos no estilo Mercado Livre
 - [x] Adicionar selos, abas, novos filtros e ordenação por teto
