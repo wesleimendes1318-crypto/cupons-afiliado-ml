@@ -1,3 +1,5 @@
+import { registrarUso, temCota, type RotaOrcamento } from "@/lib/orcamento-llm";
+
 const LIMITE_POR_MINUTO = 8;
 const JANELA_MS = 60_000;
 const requisicoes = new Map<string, number[]>();
@@ -160,7 +162,7 @@ function esquemaGemini(valor: unknown): unknown {
 }
 
 /** `escopo` replaces the coupon system text for other site features (gift curation). */
-type Opcoes = { formato?: { nome: string; schema: object }; esforco?: "low" | "medium" | "high"; escopo?: string };
+type Opcoes = { formato?: { nome: string; schema: object }; esforco?: "low" | "medium" | "high"; escopo?: string; rota?: RotaOrcamento };
 
 /** Tenta o Gemini com a chave GEMINI_API_KEY (somente no servidor, nunca no navegador). */
 async function chamarGemini(prompt: string, opcoes?: Opcoes): Promise<ResultadoIa> {
@@ -314,11 +316,21 @@ async function chamarGateway(prompt: string, opcoes?: Opcoes): Promise<Resultado
  * `formato` deve ser um JSON Schema estrito quando se espera JSON.
  */
 export async function chamarIa(prompt: string, opcoes?: Opcoes): Promise<ResultadoIa> {
+  /* FASE 3: sem cota da rota, nada de modelo: quem chamou cai para a
+     resposta calculada. */
+  if (opcoes?.rota && !(await temCota(opcoes.rota)))
+    return { ok: false, status: 429, erro: "O limite de hoje para esta fun├º├úo acabou. Tente novamente amanh├ú." };
   const proprio = await chamarGemini(prompt, opcoes);
-  if (proprio.ok) return proprio;
+  if (proprio.ok) {
+    if (opcoes?.rota) void registrarUso(opcoes.rota);
+    return proprio;
+  }
 
   const gateway = await chamarGateway(prompt, opcoes);
-  if (gateway.ok) return gateway;
+  if (gateway.ok) {
+    if (opcoes?.rota) void registrarUso(opcoes.rota);
+    return gateway;
+  }
 
   /* NAO MANDAR A PESSOA TENTAR DE NOVO QUANDO NAO HA O QUE TENTAR.
 

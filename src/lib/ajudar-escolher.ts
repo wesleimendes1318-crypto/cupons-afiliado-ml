@@ -610,7 +610,7 @@ Opcoes: ${JSON.stringify(opcoes.map((o) => resumoDaOpcao(o, colado, fotoDe.get(o
     );
     const partes =
       fotos.length === comFoto.length ? [{ text: prompt }, ...fotos] : [{ text: prompt }];
-    const r = await gerarComModelos(partes, { prazo: 20_000 });
+    const r = await gerarComModelos(partes, { prazo: 20_000, rota: "ajudar-escolher" });
     if (r.ok) texto = r.texto;
   }
   if (!texto) return calculada;

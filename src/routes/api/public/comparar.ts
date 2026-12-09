@@ -73,7 +73,7 @@ No campo "chamada", escreva UMA frase curta de estímulo à ação, em tom de es
 No campo "urgencia", escreva UMA frase curta sobre prazo somente quando algum cupom enviado vencer em até 7 dias a partir de hoje, citando a loja e quantos dias faltam (exemplo: "O cupom da loja X vence em 3 dias."). Se nenhum vencer nesse prazo, devolva null. Nunca invente prazos.
 Cupons: ${JSON.stringify(entrada.cupons)}`;
 
-        const resultado = await chamarIa(prompt, { formato: formatoSaida, esforco: "low" });
+        const resultado = await chamarIa(prompt, { formato: formatoSaida, esforco: "low", rota: "comparar" });
         /* IA fora (cota ou credito): responde com a comparacao calculada. */
         if (!resultado.ok) return json(request, compararSemIa(entrada.cupons));
 

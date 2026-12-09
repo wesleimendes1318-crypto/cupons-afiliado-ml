@@ -299,6 +299,7 @@ export async function responderConversa(texto: string, nome: string | null) {
     const r = await gerarComModelos([{ text: prompt }], {
       ordem: ["gemini-flash-lite-latest", "gemma-4-26b-a4b-it", "gemma-4-31b-it"],
       prazo: 12_000,
+      rota: "telegram-conversa",
     });
     if (r.ok) bruto = r.texto;
   }

@@ -61,7 +61,7 @@ export const Route = createFileRoute("/api/public/amigo-secreto-sugerir")({
           if (termos.length < 3) {
             /* Same AI path as the rest of the site (own key, then the platform). */
             const { chamarIa } = await import("@/lib/public-ai-api");
-            const g = await chamarIa(prompt, { esforco: "low", escopo: "Voce e curador de presentes do site Melhor Escolha, em portugues do Brasil. Responda so com o JSON pedido. Nunca invente produto ou preco." });
+            const g = await chamarIa(prompt, { esforco: "low", rota: "amigo-secreto-sugerir", escopo: "Voce e curador de presentes do site Melhor Escolha, em portugues do Brasil. Responda so com o JSON pedido. Nunca invente produto ou preco." });
             if (g.ok) termos = lerTermos(lerJson<unknown>(g.texto));
           }
         } catch {

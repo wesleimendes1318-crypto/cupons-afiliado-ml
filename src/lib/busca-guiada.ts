@@ -188,6 +188,7 @@ async function interpretarComModelo(prompt: string, q: string): Promise<Interpre
       const r = await gerarComModelos([{ text: prompt }], {
         ordem: ["gemini-flash-lite-latest", "gemma-4-26b-a4b-it"],
         prazo: resta,
+        rota: "busca-guiada",
       });
       if (r.ok) bruto = r.texto;
     }

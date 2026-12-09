@@ -66,7 +66,7 @@ Use apenas o nome da loja como pista. Se o nome não der pista clara e forte, co
 Categorias permitidas: ${CATEGORIAS.join("; ")}.
 Devolva um item para cada loja enviada, com o nome exato da loja e a categoria exata.
 Lojas: ${JSON.stringify(lote)}`;
-          const resultado = await chamarIa(prompt, { formato: formatoSaida, esforco: "low" });
+          const resultado = await chamarIa(prompt, { formato: formatoSaida, esforco: "low", rota: "classificar" });
           if (!resultado.ok) return json(request, { erro: resultado.erro }, resultado.status);
           const texto = resultado.texto;
           let categorias: z.infer<typeof saidaSchema>["itens"];

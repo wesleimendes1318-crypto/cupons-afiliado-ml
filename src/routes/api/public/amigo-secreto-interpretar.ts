@@ -61,7 +61,7 @@ async function comModelo(texto: string, nome?: string): Promise<Interpretacao | 
     const a = r.ok ? interpretacaoDoModelo(lerJson<unknown>(r.texto)) : null;
     if (a) return a;
     const { chamarIa } = await import("@/lib/public-ai-api");
-    const g = await chamarIa(prompt, { esforco: "low", escopo: "Voce e curador de presentes do site Melhor Escolha, em portugues do Brasil. Responda so com o JSON pedido. Nunca invente produto ou preco." });
+    const g = await chamarIa(prompt, { esforco: "low", rota: "amigo-secreto-interpretar", escopo: "Voce e curador de presentes do site Melhor Escolha, em portugues do Brasil. Responda so com o JSON pedido. Nunca invente produto ou preco." });
     return g.ok ? interpretacaoDoModelo(lerJson<unknown>(g.texto)) : null;
   } catch {
     return null;
