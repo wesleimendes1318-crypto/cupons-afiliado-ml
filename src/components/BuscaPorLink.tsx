@@ -68,12 +68,12 @@ import {
   type CustoBeneficio,
   type Medida,
 } from "@/lib/alternativa";
-import { SeloCep, useCepDestino } from "@/components/CepDestino";
+import { SeloCep, useCepDestino, type Regiao } from "@/components/CepDestino";
 import { AvisosDoPrazo, FiltroPrazo, usePrazos } from "@/components/FiltroPrazo";
 import { precoMuitoAbaixo, semOfertasImpossiveis } from "@/lib/preco-suspeito";
 import { vantagensDaOferta, type OfertaComVantagens } from "@/lib/vantagens-oferta";
 import { seguraParaRecomendar } from "@/lib/recomendacao-segura";
-import { aplicarPrazo } from "@/lib/prazo-entrega";
+import { aplicarPrazo, obterHojeBrasilia } from "@/lib/prazo-entrega";
 import {
   aplicarEnvio,
   custoIncompleto,
@@ -118,7 +118,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Abertura, BotaoAbertura, RegiaoAbertura, useAbertura } from "@/components/Abertura";
-import { avaliacoesValidas, type Avaliacoes as DadosAvaliacoes } from "@/lib/avaliacoes";
+import { avaliacoesValidas, notaEscrita, rotuloDasAvaliacoes, totalEscrito, type Avaliacoes as DadosAvaliacoes } from "@/lib/avaliacoes";
 import {
   ContextoAvaliacoesPorItem,
   itemDaOferta,
@@ -148,6 +148,18 @@ import { VerDetalhesVitrine } from "@/components/DetalhesVitrine";
 import { CoracaoDesejo } from "@/components/CoracaoDesejo";
 import { LinkPronto } from "@/components/LinkPronto";
 import { temporadasAtivas } from "@/lib/sazonal";
+/* Herói da melhor opção (Fase 2, 09/12/2026): o veredito único da tela, com
+   a frase do motivo e a segunda opção, calculados em src/lib/ajudar-escolher
+   (decisaoDaTela). O selo de momento vem de src/lib/veredito-preco: a tela
+   de comparação não carrega série de histórico, então a série é vazia e o
+   selo diz explicitamente que não há dados, em vez de sumir. */
+import {
+  decisaoDaTela,
+  opcoesDaAnalise,
+  totalDaOpcao,
+  type Opcao,
+} from "@/lib/ajudar-escolher";
+import { vereditoDoPreco } from "@/lib/veredito-preco";
 /* Ritmo da consulta: rapido no comeco, calmo depois.
 
    Com a ponte avisando a extensao na hora do pedido, a resposta costuma chegar
@@ -680,6 +692,66 @@ function descontoNaCompraMinima(
   // Um desconto maior que a propria compra minima seria leitura errada do titulo.
   if (desconto <= 0 || desconto > minimo) return null;
   return desconto;
+}
+
+/* HERÓI DA MELHOR OPÇÃO (Fase 2, 09/12/2026): funções puras, com teste em
+   tests/layout-resultados.test.ts. Nada aqui inventa número: tudo vem de
+   decisaoDaTela (motivo, segunda opção, motivo da derrota, dias a mais) e
+   do total confirmado da opção. */
+
+/** Dias entre hoje (YYYY-MM-DD, Brasília) e a data-limite da entrega; null
+    sem as duas datas válidas. Negativo = a data já passou. */
+export function diasAtePrazo(prazoAte: string | null | undefined, hoje: string | null | undefined): number | null {
+  if (!prazoAte || !hoje) return null;
+  const t = new Date(`${prazoAte.slice(0, 10)}T00:00:00Z`).getTime();
+  const h = new Date(`${hoje.slice(0, 10)}T00:00:00Z`).getTime();
+  if (!Number.isFinite(t) || !Number.isFinite(h)) return null;
+  return Math.round((t - h) / 86400000);
+}
+
+/** "Comparado há X": mesmo texto do IdadeDaComparacao, para o rodapé do
+    herói. `agora` é Date.now(); sem a data, "agora". */
+export function idadeTexto(em: string | null | undefined, agora: number = Date.now()): string {
+  const quando = em ? new Date(em).getTime() : Number.NaN;
+  const min = Number.isFinite(quando) ? Math.max(0, Math.round((agora - quando) / 60000)) : 0;
+  if (min < 1) return "agora";
+  if (min < 60) return `há ${min} min`;
+  if (min < 60 * 24) return `há ${Math.round(min / 60)} h`;
+  const d = Math.round(min / 1440);
+  return `há ${d} ${d === 1 ? "dia" : "dias"}`;
+}
+
+/** Linha "por que não a segunda opção", com os mesmos números da decisão:
+    total da segunda opção, diferença no total e o prazo. segundaChegaDiasAntes
+    é quantos dias ANTES a segunda chega (a vencedora é mais barata, mas mais
+    lenta); quando a segunda chega depois, o atraso sai dos dois prazos.
+    Sem total dos dois lados, usa o motivo da derrota (motivoSegunda). */
+export function linhaSegundaOpcao(
+  vencedora: Opcao,
+  segunda: Opcao | null,
+  segundaChegaDiasAntes: number | null,
+  motivoSegunda: string | null,
+): string | null {
+  if (!segunda) return null;
+  const tv = totalDaOpcao(vencedora);
+  const ts = totalDaOpcao(segunda);
+  if (tv == null || ts == null) return motivoSegunda;
+  const dif = Math.round((ts - tv) * 100) / 100;
+  const partes = [`A segunda opção custa ${brl(ts)} no total`];
+  if (dif >= 0.5) partes.push(`${brl(dif)} a mais`);
+  else if (dif <= -0.5) partes.push(`${brl(-dif)} a menos`);
+  if (segundaChegaDiasAntes != null && segundaChegaDiasAntes > 0) {
+    /* A segunda chega antes: a vencedora ganha no total, mas perde no prazo. */
+    partes.push(
+      segundaChegaDiasAntes === 1 ? "chega 1 dia antes" : `chega ${segundaChegaDiasAntes} dias antes`,
+    );
+  } else {
+    const atraso = diasAtePrazo(segunda.prazoAte ?? null, vencedora.prazoAte ?? null);
+    if (atraso != null && atraso > 0)
+      partes.push(atraso === 1 ? "chega 1 dia depois" : `chega ${atraso} dias depois`);
+  }
+  if (partes.length === 1 && motivoSegunda) return motivoSegunda;
+  return `${partes.join(", ")}.`;
 }
 
 const dataBR = (iso: string | null | undefined) => {
@@ -1915,6 +1987,8 @@ export default function BuscaPorLink({
           tentar={() => buscar(url)}
           motivo={motivo}
           semFicha={semFicha}
+          regiao={regiao}
+          trocarCep={trocarCep}
           comparar={(alvo) => {
             setUrl(alvo);
             document
@@ -2959,6 +3033,34 @@ function Resultado({
      venda de graca, e a frase sobre comissao viraria mentira. */
   const semLink = !link || !!a?.linkFalhou;
 
+  /* HERÓI (Fase 2, decisão 1A): o veredito único da tela, da mesma regra do
+     bot e do garimpo (decisaoDaTela, sobre as opções com link de afiliado).
+     A vencedora é alternativa ?? melhorMesmo ?? primeira opção, a mesma do
+     motivo. O herói só aparece com o total confirmado: sem total, a tela
+     segue como antes (o total estimado nunca é coroado). */
+  const decisaoHeroi = useMemo(() => {
+    if (!a || leituraFalhou) return null;
+    const opcoes = opcoesDaAnalise(
+      a as unknown as Record<string, unknown>,
+      semLink ? null : link,
+    );
+    if (!opcoes.length) return null;
+    const decisao = decisaoDaTela(opcoes);
+    const vencedor = decisao.alternativa ?? decisao.melhorMesmo ?? opcoes[0] ?? null;
+    return { decisao, vencedor };
+  }, [a, leituraFalhou, link, semLink]);
+  const vencedorHeroi = decisaoHeroi?.vencedor ?? null;
+  const temHeroi = vencedorHeroi != null && totalDaOpcao(vencedorHeroi) != null;
+  const linhaSegunda =
+    temHeroi && decisaoHeroi
+      ? linhaSegundaOpcao(
+          vencedorHeroi as Opcao,
+          decisaoHeroi.decisao.segundaOpcao,
+          decisaoHeroi.decisao.segundaChegaDiasAntes,
+          decisaoHeroi.decisao.motivoSegunda,
+        )
+      : null;
+
   /* Comparei e a loja do anúncio já é a melhor: ela vira o cartão principal
      ("Melhor opção"), com o botão do link, e as outras lojas aparecem abaixo
      em vermelho, com quanto sairia a mais em cada uma. */
@@ -3259,14 +3361,20 @@ function Resultado({
           },
         ]
       : []),
-    ...(a?.modoServidor ? [] : [{ id: "secao-marketplaces", nome: "3 marketplaces" }]),
     ...(!leituraFalhou && opcoesEscolha.length >= 2
       ? [{ id: "secao-duvidas", nome: "Dúvidas" }]
       : []),
+    ...(a?.modoServidor ? [] : [{ id: "secao-marketplaces", nome: "3 marketplaces" }]),
   ];
 
   /* Same-product sellers (pasted listing included, chave "colado"): the
      marketplaces table and the details drawer of each card (08/11). */
+  /* A tabela marca a vencedora do herói, quando ela está na tabela: o selo
+     "Mais barato"/"Melhor opção" não pode coroar outra loja que o herói. */
+  const chaveDoHeroi =
+    temHeroi && vencedorHeroi
+      ? (linhasLojas.find((l) => l.link != null && l.link === vencedorHeroi.link)?.chave ?? null)
+      : null;
   const vendedoresMl: VendedorNaTabela[] = ordenarPorCustoTotal(linhasLojas)
     .filter((l) => l.final != null)
     .map((l) => ({
@@ -3326,14 +3434,33 @@ function Resultado({
             ficar muito claro o que é o produto que o cliente colou e quais
             são as sugestões"): o colado num quadro cinza com o rótulo; tudo
             o que vem depois fica sob "Minhas sugestões". */}
+        {/* HERÓI (Fase 2, 1A): a resposta primeiro — a melhor opção, com o
+            total, o frete, o prazo, o motivo e um só botão de compra. Depois
+            dele, a linha da segunda opção; a prova (tabela) vem abaixo. */}
+        {temHeroi && vencedorHeroi && decisaoHeroi && (
+          <CartaoHeroiMelhorOpcao
+            vencedor={vencedorHeroi}
+            motivo={decisaoHeroi.decisao.motivo}
+            dispositivo={dispositivo}
+            comparadoEm={pedido.comparado_em ?? null}
+            tentar={tentar}
+            vendedores={vendedoresMl}
+          />
+        )}
+        {linhaSegunda && (
+          <p className="mt-2 px-1.5 text-[13px] leading-relaxed text-secondary-ink lg:col-span-2">
+            {linhaSegunda}
+          </p>
+        )}
         {/* PAINEL DE ENTRADA (24/10, "fim do espaço morto"): no PC, o colado
             à esquerda (40%) e o veredito da economia à direita (60%); no
             celular, um embaixo do outro. Sem economia medida, o colado ocupa
-            a largura toda. */}
+            a largura toda. Com o herói, o veredito da economia não aparece:
+            ele é o segundo cartão candidato, que o herói substitui. */}
         <div
           className={
-            "lg:col-span-2 lg:row-start-1" +
-            (veredito
+            "lg:col-span-2 lg:row-start-2" +
+            (veredito && !temHeroi
               ? " lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-stretch lg:gap-4"
               : "")
           }
@@ -3487,7 +3614,7 @@ function Resultado({
                 </span>
               </button>
             )}
-          {veredito && (
+          {veredito && !temHeroi && (
             <VereditoEconomia
               oferta={veredito.o}
               economia={veredito.economia}
@@ -3506,7 +3633,7 @@ function Resultado({
 
         {!leituraFalhou && (
           <TituloSugestoes
-            className="lg:col-span-2 lg:row-start-2"
+            className="lg:col-span-2 lg:row-start-3"
             lojas={linhasLojas.filter((l) => !l.colado).length}
             parecidos={parecidosSemAlternativa.length + (alternativa != null ? 1 : 0)}
             economia={
@@ -3530,9 +3657,9 @@ function Resultado({
         <div
           className={
             colunas
-              ? "lg:col-span-2 lg:row-start-3 lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start lg:gap-x-6 xl:grid-cols-[minmax(0,7fr)_minmax(0,13fr)] xl:gap-x-8"
+              ? "lg:col-span-2 lg:row-start-4 lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start lg:gap-x-6 xl:grid-cols-[minmax(0,7fr)_minmax(0,13fr)] xl:gap-x-8"
               : temColuna
-                ? "lg:col-span-2 lg:row-start-3"
+                ? "lg:col-span-2 lg:row-start-4"
                 : ""
           }
         >
@@ -3547,7 +3674,7 @@ function Resultado({
             {/* Só a melhor em destaque; todas as outras lojas estão na tabela.
               A recomendação vem primeiro na coluna (24/10). */}
             <div id="secao-recomendacao" className="scroll-mt-36">
-              {(recomendada && !vereditoDireto ? [recomendada.o] : []).map((oferta, i) => (
+              {(!temHeroi && recomendada && !vereditoDireto ? [recomendada.o] : []).map((oferta, i) => (
                 <OutraLojaComCupom
                   key={`${oferta.vendedor ?? "loja"}-${i}`}
                   oferta={oferta}
@@ -3588,7 +3715,7 @@ function Resultado({
               />
             )}
             {/* O anúncio colado, com o link de afiliado, está sempre na tabela de lojas. */}
-            {estaEAMelhor && !(filtroPrazo?.algumAtende && !filtroPrazo.coladoAtende) && (
+            {!temHeroi && estaEAMelhor && !(filtroPrazo?.algumAtende && !filtroPrazo.coladoAtende) && (
               <MelhorOpcao
                 vendedor={a?.vendedor ?? null}
                 preco={a?.preco ?? null}
@@ -3627,7 +3754,7 @@ function Resultado({
 
             {/* Melhor alternativa logo abaixo da recomendação (24/10; antes no
               topo da coluna das lojas). */}
-            {alternativa && !leituraFalhou && temColuna && (
+            {alternativa && !leituraFalhou && temColuna && !(temHeroi && vencedorHeroi?.link === alternativa.link) && (
               <div
                 id={parecidosSemAlternativa.length ? undefined : "secao-alternativas"}
                 className="mt-4 scroll-mt-36 empty:hidden"
@@ -3662,7 +3789,7 @@ function Resultado({
                 <div id="secao-lojas" className="scroll-mt-36 empty:hidden">
                   <TodasAsLojas
                     linhas={linhasLojas}
-                    melhorChave={recomendada?.chave ?? (a?.preco != null ? "colado" : null)}
+                    melhorChave={chaveDoHeroi ?? recomendada?.chave ?? (a?.preco != null ? "colado" : null)}
                     cep={a?.cepDestino ?? null}
                     colado={coladoResumo}
                   />
@@ -3676,6 +3803,7 @@ function Resultado({
                   lista={parecidosSemAlternativa}
                   tituloColado={a?.titulo}
                   precoColado={a?.preco}
+                  precoMelhorMesmo={precoDoMesmo}
                   detalhesColado={a?.detalhes ?? null}
                   colado={coladoResumo}
                   pedidoId={pedidoId}
@@ -3686,13 +3814,31 @@ function Resultado({
           {colunas && filtro && <div className="lg:hidden">{filtro}</div>}
         </div>
 
+        {/* FICOU EM DÚVIDA? (Fase 2: resposta, prova, alternativas, contexto,
+            dúvida): o consultor e o lado a lado vêm antes dos marketplaces e
+            das ações — a dúvida se resolve antes de rolar até o fim. */}
+        {!leituraFalhou && (
+          <div id="secao-duvidas" className="scroll-mt-36 lg:col-span-2 lg:row-start-5">
+            <CompareEEscolha
+              key={pedidoId ?? "sem-pedido"}
+              opcoes={opcoesEscolha}
+              padrao={
+                recomendada?.chave ??
+                (alternativa ? `par-${parecidosComLink.indexOf(alternativa)}` : null)
+              }
+              pedidoId={pedidoId}
+              dispositivo={dispositivo}
+            />
+          </div>
+        )}
+
         {/* Por fim, os 3 marketplaces lado a lado (Weslei, 09/10 e 10/10): em
           largura inteira no PC (abaixo de tudo); no celular, logo depois da
           análise do Mercado Livre. */}
         {!a?.modoServidor && (
           <div
             id="secao-marketplaces"
-            className={"scroll-mt-36" + (temColuna ? " lg:col-span-2 lg:row-start-5" : "")}
+            className={"scroll-mt-36" + (temColuna ? " lg:col-span-2 lg:row-start-6" : "")}
           >
             <ComparacaoMarketplaces
               pedidoId={pedidoId}
@@ -3707,16 +3853,16 @@ function Resultado({
           </div>
         )}
 
-        {/* AÇÕES: acompanhar o preço, compartilhar e tirar a dúvida. No PC, uma
-            faixa própria abaixo das colunas (o lado a lado ganha a largura). */}
+        {/* AÇÕES (Fase 2: por último, recolhidas): acompanhar o preço e
+            compartilhar ficam depois da dúvida e dos marketplaces. */}
         <div
           className={
             temColuna
-              ? "lg:col-span-2 lg:row-start-4 lg:mt-5 lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start lg:gap-x-6 lg:border-t lg:border-border/60 lg:pt-2 xl:gap-x-8"
+              ? "lg:col-span-2 lg:row-start-7 lg:mt-5 lg:border-t lg:border-border/60 lg:pt-2"
               : ""
           }
         >
-          <div className="lg:col-start-1 lg:row-start-1">
+          <div>
             {!leituraFalhou && pedidoId != null && !semLink && (
               <AcompanharPreco
                 pedidoId={pedidoId}
@@ -3823,21 +3969,6 @@ function Resultado({
               </p>
             )}
           </div>
-
-          {!leituraFalhou && (
-            <div id="secao-duvidas" className="scroll-mt-36 lg:col-start-2 lg:row-start-1">
-              <CompareEEscolha
-                key={pedidoId ?? "sem-pedido"}
-                opcoes={opcoesEscolha}
-                padrao={
-                  recomendada?.chave ??
-                  (alternativa ? `par-${parecidosComLink.indexOf(alternativa)}` : null)
-                }
-                pedidoId={pedidoId}
-                dispositivo={dispositivo}
-              />
-            </div>
-          )}
         </div>
       </div>
     </ContextosDoResultado>
@@ -4221,6 +4352,163 @@ function MelhorOpcao({
   );
 }
 
+/* CARTÃO HERÓI DA MELHOR OPÇÃO (Fase 2, decisão 1A, 09/12/2026): a resposta
+   da tela, no topo. Total grande, frete, prazo, motivo, selo de momento e UM
+   SÓ botão primário de compra ("Comprar com segurança", sem nome de loja).
+   A decisão vem de decisaoDaTela: vencedora = alternativa ?? melhorMesmo.
+   O total só é chamado de "total" quando confirmado (totalDaOpcao); com o
+   frete por confirmar, o cartão diz "total estimado". Sem total confirmado,
+   o herói nem é exibido (a tela segue como antes). Identidade mantida: fundo
+   #f5f5f7 da página, cartão branco rounded-3xl, azul #0071e3 nos links, verde
+   de sucesso no selo e no botão, sem "IA" nos textos. */
+function CartaoHeroiMelhorOpcao({
+  vencedor,
+  motivo,
+  dispositivo,
+  comparadoEm = null,
+  tentar = null,
+  vendedores = null,
+}: {
+  vencedor: Opcao;
+  motivo: string | null;
+  dispositivo: Dispositivo;
+  comparadoEm?: string | null;
+  tentar?: (() => void) | null | undefined;
+  vendedores?: VendedorNaTabela[] | null;
+}) {
+  const total = totalDaOpcao(vencedor);
+  const hoje = obterHojeBrasilia();
+  const dias = diasAtePrazo(vencedor.prazoAte ?? null, hoje);
+  /* Frete por confirmar = total estimado (nunca "total" sem o frete). */
+  const totalEstimado =
+    vencedor.freteGratis !== true && vencedor.custoFrete == null;
+  /* Selo de momento: sem série de histórico nesta tela, vereditoDoPreco
+     devolve o estado "sem-dados" e o selo diz isso, em vez de sumir. */
+  const momento = total != null ? vereditoDoPreco([], total) : null;
+  return (
+    <section
+      aria-label="Melhor opção"
+      className="animate-cartao scroll-mt-36 rounded-3xl bg-card p-4 shadow-[var(--shadow-card)] sm:p-5 lg:col-span-2 lg:row-start-1"
+    >
+      <span className="inline-flex items-center gap-1 rounded-full bg-success px-2.5 py-1 text-[11px] font-bold text-white">
+        <Fogo /> Melhor escolha
+      </span>
+      <div className="mt-3 flex items-start gap-3 sm:gap-4">
+        <Foto
+          src={vencedor.imagem}
+          nitida
+          className="size-20 shrink-0 min-[390px]:size-24 rounded-2xl border border-border/70 bg-white p-1 sm:size-28"
+          ver={{
+            titulo: vencedor.titulo,
+            preco: vencedor.preco,
+            link: vencedor.link,
+            detalhes: vencedor.detalhes,
+            vendedores,
+          }}
+        />
+        <div className="min-w-0 flex-1">
+          <p className="line-clamp-2 break-words text-base font-semibold leading-snug">
+            {semEntidades(vencedor.titulo) ?? "Produto da comparação"}
+          </p>
+          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-secondary-ink">
+            {vencedor.loja && (
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                Vendido por{" "}
+                <strong className="font-semibold text-foreground">{vencedor.loja}</strong>
+              </span>
+            )}
+            {vencedor.lojaOficial && <SeloLojaOficial className="inline-flex" />}
+            {vencedor.avaliacoes && (
+              <span title={rotuloDasAvaliacoes(vencedor.avaliacoes)}>
+                ★ {notaEscrita(vencedor.avaliacoes)} ({totalEscrito(vencedor.avaliacoes)})
+              </span>
+            )}
+          </p>
+          {vencedor.tipo === "parecido" && (
+            <p className="mt-1 rounded bg-amber-50 px-2 py-1 text-[11px] leading-snug text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+              <strong>Não é idêntico ao anúncio que você colou.</strong>
+              {vencedor.muda ? ` Muda: ${vencedor.muda}.` : ""}
+            </p>
+          )}
+        </div>
+      </div>
+      <div className="mt-3">
+        <p className="text-xs text-secondary-ink">
+          {totalEstimado ? "Total estimado com frete" : "Total com frete"}
+        </p>
+        <p className="text-3xl font-extrabold leading-none tracking-tight tabular-nums">
+          {total != null ? brl(total) : brl(vencedor.preco)}
+        </p>
+        <p className="mt-1.5 text-[13px] leading-snug">
+          {vencedor.freteGratis === true ? (
+            <span className="font-semibold text-success">Frete grátis</span>
+          ) : vencedor.freteGratis === false && vencedor.custoFrete != null ? (
+            <>Frete {brl(vencedor.custoFrete)}</>
+          ) : (
+            "Frete a confirmar no anúncio"
+          )}
+          {dias != null && dias >= 0 && (
+            <>
+              {" · "}
+              {dias === 0
+                ? "Chega hoje"
+                : dias === 1
+                  ? "Chega em 1 dia"
+                  : `Chega em ${dias} dias`}
+              {vencedor.prazoAte ? ` (até ${dataBR(vencedor.prazoAte)})` : ""}
+            </>
+          )}
+        </p>
+      </div>
+      {motivo && (
+        <p className="mt-3 rounded-xl bg-[#f5f5f7] px-3 py-2.5 text-[13px] leading-relaxed text-[#424245] dark:bg-white/5 dark:text-white/80">
+          {motivo}
+        </p>
+      )}
+      {momento && (
+        <p className="mt-2 flex items-start gap-1.5 text-xs leading-snug text-secondary-ink">
+          <span aria-hidden="true">{momento.tipo === "menor" ? "📉" : "🕐"}</span>
+          <span
+            className={
+              momento.tipo === "menor"
+                ? "font-semibold text-success"
+                : momento.tipo === "alto" || momento.tipo === "inflado"
+                  ? "font-semibold text-amber-700 dark:text-amber-300"
+                  : undefined
+            }
+          >
+            {momento.texto}
+          </span>
+        </p>
+      )}
+      <a
+        href={vencedor.link}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="animate-botao-destaque mt-3 flex w-full items-center justify-center gap-1.5 rounded-full bg-success py-3.5 text-center text-base font-bold text-white shadow-sm transition duration-200 hover:brightness-95 active:scale-[0.99] motion-reduce:transition-none"
+      >
+        <ShieldCheck className="size-4" aria-hidden="true" />
+        {textoDoBotao(dispositivo, "Comprar com segurança")}
+      </a>
+      <AvisoDoBotao d={dispositivo} />
+      <p className="mt-2 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-center text-xs text-secondary-ink">
+        <span>Comparado {idadeTexto(comparadoEm)}</span>
+        {tentar && (
+          <>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={tentar}
+              className="font-semibold text-[#0071e3] underline-offset-2 hover:underline"
+            >
+              Comparar de novo
+            </button>
+          </>
+        )}
+      </p>
+    </section>
+  );
+}
 /* "Ver na loja": o link de afiliado da loja só é criado quando o cliente pede,
    para ele conferir o preço lá com os próprios olhos. Nada é gerado sem clique. */
 /* REGRA Nº 1 (Weslei, 10/10: "SEMPRE DEVE DEVOLVER O MEU LINK"): o botão
@@ -5683,6 +5971,42 @@ function precoPorMedida(preco: number, m: Medida) {
   return `${brl(preco / m.qtd)} por unidade`;
 }
 
+/* PARECIDOS QUE VALEM A PENA (Fase 2, decisão 11A, 09/12/2026): só fica à
+   vista o parecido muito parecido (semelhança 85+ ou mesma foto) ou sugerido
+   na página do anúncio, MAIS BARATO NO TOTAL que a melhor opção do mesmo
+   produto e com qualidade equivalente ou superior (veto de confiança). O
+   resto vai para "ver todos os parecidos", recolhido. Sem o melhor total do
+   mesmo produto, vale a regra antiga (semelhança/sugestão). Com teste em
+   tests/layout-resultados.test.ts. */
+export function parecidoValeAPena(
+  p: NonNullable<Analise["parecidos"]>[number],
+  precoMelhorMesmo: number | null | undefined,
+  tituloColado?: string | null | undefined,
+  detalhesColado?: Detalhes | null,
+  precoColado?: number | null | undefined,
+): boolean {
+  const muitoParecido =
+    (p.semelhanca ?? (p.mesmaFoto ? 90 : 0)) >= 85 || p.mesmaFoto === true;
+  /* Sugestão da página do anúncio mais barata que o colado (Weslei, 03/10). */
+  const sugeridoBarato =
+    p.sugerido === true && precoColado != null && p.preco < precoColado;
+  if (!muitoParecido && !sugeridoBarato) return false;
+  if (precoMelhorMesmo != null) {
+    const total = custoTotalDaOferta({
+      final: p.preco,
+      freteGratis: p.freteGratis ?? null,
+      custoFrete: p.custoFrete ?? null,
+      internacional: p.internacional ?? null,
+      tributosEstimados: p.tributosEstimados ?? null,
+    });
+    /* Sem total confirmado não dá para afirmar que vale a pena. */
+    if (total == null || total >= precoMelhorMesmo) return false;
+  }
+  return qualidadeAceita(
+    qualidadeDoParecido(p, { titulo: tituloColado, detalhes: detalhesColado }),
+  );
+}
+
 function Parecidos({
   lista,
   tituloColado,
@@ -5690,6 +6014,7 @@ function Parecidos({
   detalhesColado = null,
   colado = null,
   pedidoId = null,
+  precoMelhorMesmo = null,
 }: {
   lista: Analise["parecidos"];
   tituloColado?: string | null | undefined;
@@ -5697,6 +6022,8 @@ function Parecidos({
   detalhesColado?: Detalhes | null;
   colado?: ColadoResumo | null;
   pedidoId?: number | null;
+  /* Melhor total do mesmo produto (Fase 2): base do "vale a pena". */
+  precoMelhorMesmo?: number | null;
 }) {
   const [verTodos, setVerTodos] = useState(false);
   /* CARROSSEL NO CELULAR (Weslei, 03/10: estilo Apple): cartão ativo, para
@@ -5704,22 +6031,20 @@ function Parecidos({
   const trilho = useRef<HTMLUListElement | null>(null);
   const [ativo, setAtivo] = useState(0);
   if (!lista || !lista.length) return null;
-  /* ASSERTIVO (Weslei, 28/09: "as comparações e recomendações devem ser
-     assertivas em relação ao que foi buscado"): na frente só o que é muito
-     parecido (semelhança >= 85 ou mesma foto); o resto fica recolhido. Sem
-     nenhum muito parecido, mostra todos (nunca lista vazia). */
-  /* Sugestão da página do anúncio mais barata que o colado também fica à
-     vista (Weslei, 03/10: M-Vave R$ 339,69 x Akai R$ 568). */
-  const perto = (p: NonNullable<Analise["parecidos"]>[number]) =>
-    (p.semelhanca ?? (p.mesmaFoto ? 90 : 0)) >= 85 ||
-    (p.sugerido === true && precoColado != null && p.preco < precoColado);
-  const escondidos = lista.some(perto) ? lista.filter((p) => !perto(p)).length : 0;
-  const mColado = medidaDoTitulo(tituloColado);
-  /* Título e ficha do colado: decidem qual lado de "A x B" é o seu. */
+  /* Título e ficha do colado: decidem qual lado de "A x B" é o seu e entram
+     no veto de confiança do parecido (precisam vir antes do `perto`). */
   const textoDoColado = [
     tituloColado ?? "",
     ...(detalhesColado?.caracteristicas ?? []).map((c) => c.valor),
   ].join(" ");
+  /* ASSERTIVO (Weslei, 28/09) + VALE A PENA (Fase 2, 11A): à vista só o
+     parecido que vale a pena (parecidoValeAPena); o resto fica recolhido em
+     "ver todos os parecidos", mesmo quando nenhum passa (a seção não some: o
+     botão mostra quantos ficaram escondidos). */
+  const perto = (p: NonNullable<Analise["parecidos"]>[number]) =>
+    parecidoValeAPena(p, precoMelhorMesmo, tituloColado, detalhesColado, precoColado);
+  const escondidos = lista.filter((p) => !perto(p)).length;
+  const mColado = medidaDoTitulo(tituloColado);
   /* Só mostra por unidade quando algum parecido tem quantidade diferente. */
   const medidas = lista.map((p) => medidaDoTitulo(p.titulo));
   const comparaMedida =
@@ -5743,7 +6068,7 @@ function Parecidos({
   return (
     <div className="mt-3 rounded-3xl bg-card p-4 shadow-[var(--shadow-card)] first:lg:mt-0">
       <p className="text-lg font-semibold tracking-tight">
-        Parecidos{" "}
+        Parecidos que valem a pena{" "}
         <span className="text-secondary-ink">
           ({escondidos && !verTodos ? lista.length - escondidos : lista.length})
         </span>
@@ -6015,6 +6340,14 @@ function Parecidos({
           );
         })}
       </ul>
+      {/* Nenhum parecido vale a pena (Fase 2, 11A): a seção não some nem
+          mostra lista vazia — diz isso e oferece ver todos. */}
+      {visiveis.length === 0 && (
+        <p className="mt-3 text-xs leading-relaxed text-secondary-ink">
+          Nenhum parecido vale a pena nesta comparação: os encontrados são mais caros no total
+          ou não passaram na conferência. Veja todos abaixo, se quiser.
+        </p>
+      )}
       {/* Indicador em pílula (celular), estilo Apple Highlights. */}
       {visiveis.length > 1 && (
         <div className="mt-3 flex justify-center sm:hidden" aria-hidden="true">
@@ -6043,8 +6376,10 @@ function Parecidos({
           className="mt-2 inline-flex min-h-8 items-center gap-1 rounded-md text-xs font-semibold text-ml-blue hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0071e3]"
         >
           {verTodos
-            ? "Mostrar só os mais parecidos"
-            : `Ver ${escondidos} menos ${escondidos === 1 ? "parecido" : "parecidos"}`}
+            ? "Mostrar só os que valem a pena"
+            : visiveis.length === 0
+              ? `Ver todos os ${escondidos} parecidos`
+              : `Ver ${escondidos} menos ${escondidos === 1 ? "parecido" : "parecidos"}`}
           <ChevronDown
             aria-hidden="true"
             className={
@@ -7106,11 +7441,16 @@ function Offline({
   motivo,
   semFicha,
   comparar,
+  regiao = null,
+  trocarCep = null,
 }: {
   tentar: () => void;
   motivo?: string | null;
   semFicha?: { termo: string | null; perfil: boolean } | null;
   comparar: (url: string) => void;
+  /* CEP guardado (Fase 2): o chip de entrega vai para o topo da busca por texto. */
+  regiao?: Regiao | null;
+  trocarCep?: ((r: Regiao) => void) | null;
 }) {
   /* Link que abre um perfil (lista de produtos), não um produto: não é
      pausa, é o link. Diz o que fazer (26/09). */
@@ -7128,7 +7468,7 @@ function Offline({
      anúncio, o produto é buscado no catálogo pelo nome, com "Comprar com
      segurança" (link de afiliado no clique) e "Comparar preço". */
   return (
-    <BuscaPeloNome termoInicial={semFicha?.termo ?? null} comparar={comparar} tentar={tentar} />
+    <BuscaPeloNome termoInicial={semFicha?.termo ?? null} comparar={comparar} tentar={tentar} regiao={regiao} trocarCep={trocarCep} />
   );
 }
 
@@ -7136,10 +7476,15 @@ function BuscaPeloNome({
   termoInicial,
   comparar,
   tentar,
+  regiao = null,
+  trocarCep = null,
 }: {
   termoInicial: string | null;
   comparar: (url: string) => void;
   tentar: () => void;
+  /* CEP guardado (Fase 2): o chip de entrega no topo da busca por texto. */
+  regiao?: Regiao | null;
+  trocarCep?: ((r: Regiao) => void) | null;
 }) {
   const [termo, setTermo] = useState(termoInicial ?? "");
   const [busca, setBusca] = useState<{
@@ -7183,6 +7528,20 @@ function BuscaPeloNome({
         Não consegui abrir as lojas deste anúncio agora. Estes são os produtos do catálogo com esse
         nome: toque em “Comparar preço” para ver todas as lojas de cada um.
       </p>
+      {/* CHIP DE CEP (Fase 2): no topo da busca por texto. Sem CEP, os totais
+          são estimados — a faixa diz isso, em vez de fingir total exato. A
+          faixa "Melhor opção desta busca" fica pendente: só ResultadosDaBusca
+          (BuscaGuiada.tsx) conhece o primeiro cartão da ordem aplicada. */}
+      {trocarCep && (
+        <div className="mt-3">
+          <SeloCep regiao={regiao} trocar={trocarCep} className="" />
+          {!regiao?.cep && (
+            <p className="mt-1.5 text-[11px] leading-snug text-secondary-ink">
+              Sem CEP, os totais são estimados. Informe o CEP para o total exato com frete.
+            </p>
+          )}
+        </div>
+      )}
       <form
         ref={sugestoes.caixa}
         className="relative mt-3 flex gap-2"
@@ -7306,29 +7665,29 @@ function CompareEEscolha({
   pedidoId: number | null;
   dispositivo: Dispositivo;
 }) {
-  const [modo, setModo] = useState<"nenhum" | "comparar" | "ajuda">("nenhum");
+  const [modo, setModo] = useState<"nenhum" | "comparar">("nenhum");
   /* O conteúdo do último modo fica montado enquanto fecha (anima) e a
      análise pedida não é refeita ao alternar. */
-  const [vistos, setVistos] = useState<{ comparar: boolean; ajuda: boolean }>({
-    comparar: false,
-    ajuda: false,
-  });
+  const [visto, setVisto] = useState(false);
   if (opcoes.length < 2) return null;
-  const escolher = (m: "comparar" | "ajuda") => {
-    setVistos((v) => ({ ...v, [m]: true }));
-    setModo((atual) => (atual === m ? "nenhum" : m));
+  const escolherComparar = () => {
+    setVisto(true);
+    setModo((atual) => (atual === "comparar" ? "nenhum" : "comparar"));
   };
-  const area = (m: "comparar" | "ajuda", conteudo: ReactNode) => (
+  /* O consultor ("Me ajude a escolher") NÃO fica mais dentro do acordeão
+     (Fase 2): ele é um bloco visível, com o resumo sempre presente. Só o
+     lado a lado continua recolhido atrás do botão. */
+  const area = (conteudo: ReactNode) => (
     <div
-      id={`duvida-${m}`}
-      inert={modo !== m}
+      id="duvida-comparar"
+      inert={modo !== "comparar"}
       className={
         "grid transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none " +
-        (modo === m ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0")
+        (modo === "comparar" ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0")
       }
     >
-      <div className={"min-h-0 " + (modo === m ? "" : "overflow-hidden")}>
-        {vistos[m] && conteudo}
+      <div className={"min-h-0 " + (modo === "comparar" ? "" : "overflow-hidden")}>
+        {visto && conteudo}
       </div>
     </div>
   );
@@ -7339,13 +7698,13 @@ function CompareEEscolha({
     >
       <p className="text-sm font-bold">Ficou em dúvida?</p>
       <p className="text-xs leading-snug text-secondary-ink">
-        Compare lado a lado ou receba uma análise da melhor escolha pelo preço, frete,
-        características, vantagens e diferenças.
+        Receba uma análise da melhor escolha pelo preço, frete, características, vantagens e
+        diferenças — ou compare lado a lado.
       </p>
-      <div className="mt-2.5 grid grid-cols-2 gap-2">
+      <div className="mt-2.5">
         <button
           type="button"
-          onClick={() => escolher("comparar")}
+          onClick={escolherComparar}
           aria-expanded={modo === "comparar"}
           aria-controls="duvida-comparar"
           className={
@@ -7364,33 +7723,14 @@ function CompareEEscolha({
             }
           />
         </button>
-        {pedidoId != null && (
-          <button
-            type="button"
-            onClick={() => escolher("ajuda")}
-            aria-expanded={modo === "ajuda"}
-            aria-controls="duvida-ajuda"
-            className={
-              "inline-flex min-h-10 items-center justify-center gap-1 rounded-full border px-2 text-xs font-bold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0071e3] " +
-              (modo === "ajuda"
-                ? "border-success bg-success text-white"
-                : "border-success/70 bg-card text-success hover:bg-success/5")
-            }
-          >
-            Me ajude a escolher
-            <ChevronDown
-              aria-hidden="true"
-              className={
-                "size-3.5 shrink-0 transition-transform duration-300 motion-reduce:transition-none " +
-                (modo === "ajuda" ? "rotate-180" : "")
-              }
-            />
-          </button>
-        )}
       </div>
-      {area("comparar", <LadoALado opcoes={opcoes} padrao={padrao} />)}
-      {pedidoId != null &&
-        area("ajuda", <AjudaParaEscolher pedidoId={pedidoId} dispositivo={dispositivo} />)}
+      {area(<LadoALado opcoes={opcoes} padrao={padrao} />)}
+      {pedidoId != null && (
+        <div className="mt-3 border-t border-ml-blue/15 pt-3">
+          <p className="text-xs font-bold text-success">Me ajude a escolher</p>
+          <AjudaParaEscolher pedidoId={pedidoId} dispositivo={dispositivo} />
+        </div>
+      )}
     </section>
   );
 }

@@ -21,7 +21,7 @@ import { VerNaLoja } from "@/components/BuscaPorLink";
 import { ComprarComSeguranca, LinhaComparar } from "@/components/BotoesCartao";
 import { propsFotoCartao } from "@/lib/foto";
 import { TrilhoRecomendacao } from "@/components/recomendacoes/TrilhoRecomendacao";
-import { ordenarPorPontuacao } from "@/lib/vitrines-ranking";
+import { motivoDoRanking, ordenarPorPontuacao } from "@/lib/vitrines-ranking";
 import { SeloMarketplace } from "@/components/SeloMarketplace";
 import { LinhaAvaliacoes, SeloBemAvaliado } from "@/components/Avaliacoes";
 import {
@@ -78,6 +78,23 @@ type ItemVitrine = {
 /* Maior economia que a comparação achou: a do mesmo produto ou, quando maior,
    a da melhor alternativa (parecido), que o selo diz "Até R$ X de desconto". */
 const maiorEconomia = (i: ItemVitrine) => Math.max(i.economia ?? 0, i.alt_economia ?? 0);
+
+/* Custo total confirmado do cartão (Fase 2): o preço exibido, só quando o
+   frete grátis está confirmado. Sem frete confirmado não há total — o cartão
+   nunca é chamado de "menor total" por preço aparente. */
+const totalConfirmado = (i: ItemVitrine): number | null => {
+  if (i.freteGratis !== true) return null;
+  const preco = (i.economia ?? 0) > 0 && i.melhor_preco != null ? i.melhor_preco : i.preco;
+  return preco ?? null;
+};
+
+/* Menor total confirmado da lista: base do selo "Menor total". */
+const menorTotalDaLista = (lista: ItemVitrine[]): number | null => {
+  const totais = lista
+    .map((i) => totalConfirmado(i))
+    .filter((t): t is number => t != null);
+  return totais.length ? Math.min(...totais) : null;
+};
 
 /* Oferta atrás do botão: a melhor loja quando ela economiza, senão o anúncio. */
 const destinoDe = (i: ItemVitrine) =>
@@ -266,7 +283,7 @@ export function Vitrine({
             subtitulo="O mesmo produto mais barato em outra loja, com frete grátis confirmado. Preço de quando foi comparado: atualize antes de comprar."
           >
             {oportunidades.map((i) => (
-              <Cartao key={i.chave} i={i} trilho />
+              <Cartao key={i.chave} i={i} trilho menorTotal={menorTotalDaLista(oportunidades)} />
             ))}
           </TrilhoRecomendacao>
         </div>
@@ -328,7 +345,7 @@ export function Vitrine({
         ) : (
           <ul className="mt-4 grid grid-cols-2 gap-2 min-[480px]:grid-cols-3 sm:grid-cols-4 lg:grid-cols-5">
             {lista.slice(0, mostrar).map((i) => (
-              <Cartao key={i.chave} i={i} />
+              <Cartao key={i.chave} i={i} menorTotal={menorTotalDaLista(lista)} />
             ))}
           </ul>
         )}
@@ -348,7 +365,7 @@ export function Vitrine({
   );
 }
 
-function Cartao({ i, trilho = false }: { i: ItemVitrine; trilho?: boolean }) {
+function Cartao({ i, trilho = false, menorTotal = null }: { i: ItemVitrine; trilho?: boolean; menorTotal?: number | null }) {
   const temEconomia = (i.economia ?? 0) > 0 && i.melhor_preco != null;
   const destino = destinoDe(i);
   const avaliacoes = useContext(ContextoAvaliacoes);
@@ -357,6 +374,12 @@ function Cartao({ i, trilho = false }: { i: ItemVitrine; trilho?: boolean }) {
      "Até R$ X de desconto" (não é idêntico, por isso o "Até"). */
   const temAlternativa = (i.alt_economia ?? 0) > (temEconomia ? (i.economia ?? 0) : 0);
   const preco = temEconomia ? i.melhor_preco : i.preco;
+  /* Selo do motivo do ranking (Fase 2): "Menor total" ou "Maior economia no
+     total", nunca só "desconto". Sem motivo, sem selo. */
+  const motivo = motivoDoRanking(
+    { economiaReais: maiorEconomia(i), preco: i.preco, total: totalConfirmado(i) },
+    menorTotal,
+  );
   /* ENQUADRAMENTO (Weslei, 18/10: "melhor ajustado e não competindo com a
      foto"): a foto ocupa um quadro limpo, sem selo por cima; os selos vão
      na linha logo abaixo. Tocar na foto abre fotos e detalhes. */
@@ -433,6 +456,11 @@ function Cartao({ i, trilho = false }: { i: ItemVitrine; trilho?: boolean }) {
                 {brl(i.economia)} a menos
               </span>
             )
+          )}
+          {motivo && (
+            <span className="whitespace-nowrap rounded-full bg-[#0071e3]/10 px-1.5 py-0.5 text-[10px] font-bold leading-tight text-[#0058b0]">
+              {motivo}
+            </span>
           )}
         </p>
         <p className="mt-1 line-clamp-2 text-xs font-medium leading-snug">{i.titulo}</p>
