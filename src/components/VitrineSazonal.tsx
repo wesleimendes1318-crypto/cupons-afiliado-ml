@@ -193,7 +193,7 @@ export type CampanhaVitrine = {
   inicio: string;
   fim: string;
   dia: string;
-  pagina?: string;
+  pagina?: string | undefined;
   temaVisual?: TemaVisualId;
   titulo?: string;
   tituloDestaque?: string;
@@ -328,7 +328,7 @@ export function CartaoOferta({
   o: Oferta;
   className?: string;
   atraso?: number;
-  selos?: LinhaSelos;
+  selos?: LinhaSelos | undefined;
 }) {
   const c = classificacao(o);
   const s = selosDoCartao(o, selos);

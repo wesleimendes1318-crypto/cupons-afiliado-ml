@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { json } from "@/lib/public-ai-api";
+import { excedeuLimite, json, origemPermitida, respostaOptions } from "@/lib/public-ai-api";
 
 /* REGIAO APROXIMADA DO VISITANTE (CEP automatico, 02/10): so para mostrar
    "Frete simulado para: Cidade/UF" e o visitante trocar se quiser. Le os
@@ -8,6 +8,9 @@ import { json } from "@/lib/public-ai-api";
    cf-postal-code, ou request.cf); sem eles, a cidade pelo IP (ipwho.is /
    ipapi.co) e um CEP real da cidade (ViaCEP). Sem nada, a referencia nacional
    marcada como padrao. Nao grava nada e nao devolve o IP. */
+/* Guarda (N5, 09/12/2026): origem + 8/min por IP (public-ai-api).
+   O limitador é em memória por instância do servidor: com mais de uma
+   instância o limite multiplica. Mover o limite para o banco é follow-up. */
 
 /* CEP do centro da capital de cada UF (aproximado: o visitante troca). */
 const CEP_DA_CAPITAL: Record<string, string> = {
@@ -227,7 +230,14 @@ export async function regiaoDoPedido(request: Request): Promise<Regiao> {
 export const Route = createFileRoute("/api/public/regiao")({
   server: {
     handlers: {
-      GET: async ({ request }) => json(request, await regiaoDoPedido(request)),
+      OPTIONS: async ({ request }) => respostaOptions(request),
+      GET: async ({ request }) => {
+        if (!origemPermitida(request))
+          return json(request, { erro: "Origem da solicitação não permitida." }, 403);
+        if (excedeuLimite(request, 8, "regiao:"))
+          return json(request, { erro: "Muitas solicitações. Aguarde um minuto e tente novamente." }, 429);
+        return json(request, await regiaoDoPedido(request));
+      },
     },
   },
 });

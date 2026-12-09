@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 
+import { excedeuLimite, json, origemPermitida, respostaOptions } from "@/lib/public-ai-api";
 import { prazosDosItens } from "@/lib/prazo-servidor";
 import { resumoDoPrazo, type ResumoEntrega } from "@/lib/prazo-entrega";
 
@@ -9,6 +10,9 @@ import { resumoDoPrazo, type ResumoEntrega } from "@/lib/prazo-entrega";
    (com o freio de prazo-servidor). null = sem data confirmada: a tela diz
    "Frete e prazo no anúncio", nunca inventa. Nada é gravado sobre quem
    consulta. */
+/* Guarda (N5, 09/12/2026): origem + 8/min por IP (public-ai-api).
+   O limitador é em memória por instância do servidor: com mais de uma
+   instância o limite multiplica. Mover o limite para o banco é follow-up. */
 
 const entradaSchema = z.object({
   itens: z
@@ -21,7 +25,12 @@ const entradaSchema = z.object({
 export const Route = createFileRoute("/api/public/prazo-itens")({
   server: {
     handlers: {
+      OPTIONS: async ({ request }) => respostaOptions(request),
       POST: async ({ request }) => {
+          if (!origemPermitida(request))
+            return json(request, { erro: "Origem da solicitação não permitida." }, 403);
+          if (excedeuLimite(request, 8, "prazo-itens:"))
+            return json(request, { erro: "Muitas solicitações. Aguarde um minuto e tente novamente." }, 429);
         let entrada: z.infer<typeof entradaSchema>;
         try {
           entrada = entradaSchema.parse(await request.json());

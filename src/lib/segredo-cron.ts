@@ -1,7 +1,8 @@
 /* Autorização das chamadas agendadas (Weslei, 05/10). Aceita CRON_SECRET
    (Secrets) ou o segredo gerado no próprio banco (sinc_config.cron_segredo,
-   usado pelas tarefas do pg_cron); sem nenhum dos dois, o token do bot. O
-   segredo nunca vai para o navegador nem para os registros. */
+   usado pelas tarefas do pg_cron). O token do bot do Telegram NUNCA é
+   aceito aqui (B5, 09/12/2026): quem tem o token do bot não pode chamar
+   os crons. O segredo nunca vai para o navegador nem para os registros. */
 
 type Db = Awaited<typeof import("@/integrations/supabase/client.server")>["supabaseAdmin"];
 
@@ -21,7 +22,6 @@ export async function chamadaAutorizada(request: Request, db: Db): Promise<Respo
   const aceitos = [process.env["CRON_SECRET"], data?.valor].filter(
     (v): v is string => typeof v === "string" && v.length >= 16,
   );
-  if (!aceitos.length && process.env["API_TELEGRAM"]) aceitos.push(process.env["API_TELEGRAM"]);
   if (!aceitos.length)
     return Response.json({ ok: false, erro: "sem segredo configurado" }, { status: 503 });
   const enviado = request.headers.get("x-cron-secret") ?? "";

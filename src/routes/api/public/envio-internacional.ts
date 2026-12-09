@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 
+import { excedeuLimite, json, origemPermitida, respostaOptions } from "@/lib/public-ai-api";
 import { envioDaAnalise } from "@/lib/internacional-servidor";
 
 /* ENVIO INTERNACIONAL (01/11, Switch 2). O site manda o número do pedido; o
@@ -9,13 +10,21 @@ import { envioDaAnalise } from "@/lib/internacional-servidor";
    "cbt_item" / "cbt_fulfillment_us") e devolve por chave da tela (colado,
    alt-i, ref-i, par-i). Nada é gravado; cache de 6 h na memória. Anúncio que
    não está na lista fica sem resposta (não afirma nada). */
+/* Guarda (N5, 09/12/2026): origem + 8/min por IP (public-ai-api).
+   O limitador é em memória por instância do servidor: com mais de uma
+   instância o limite multiplica. Mover o limite para o banco é follow-up. */
 
 const entradaSchema = z.object({ pedido: z.number().int().positive() });
 
 export const Route = createFileRoute("/api/public/envio-internacional")({
   server: {
     handlers: {
+      OPTIONS: async ({ request }) => respostaOptions(request),
       POST: async ({ request }) => {
+          if (!origemPermitida(request))
+            return json(request, { erro: "Origem da solicitação não permitida." }, 403);
+          if (excedeuLimite(request, 8, "envio-int:"))
+            return json(request, { erro: "Muitas solicitações. Aguarde um minuto e tente novamente." }, 429);
         let entrada: z.infer<typeof entradaSchema>;
         try {
           entrada = entradaSchema.parse(await request.json());

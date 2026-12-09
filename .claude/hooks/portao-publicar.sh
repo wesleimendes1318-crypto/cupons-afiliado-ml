@@ -7,8 +7,8 @@ nome=${ferramenta%%$'\n'*}
 comando=${ferramenta#*$'\n'}
 if [[ "$nome" == "Bash" ]] && ! grep -qE '(^|[;&| ])(git push|gh pr merge)' <<<"$comando"; then exit 0; fi
 
-cd "${CLAUDE_PROJECT_DIR:-$(dirname "$0")/../..}" || exit 0
-command -v bun >/dev/null || { echo "portao-publicar: bun not installed, tests not run" >&2; exit 0; }
+cd "${CLAUDE_PROJECT_DIR:-$(dirname "$0")/../..}" || exit 2
+command -v bun >/dev/null || { echo "portao-publicar: bun not installed, cannot run tests. Publish blocked." >&2; exit 2; }
 saida=$(timeout 300 bun test 2>&1); codigo=$?
 [[ $codigo -eq 0 ]] && exit 0
 
