@@ -1,7 +1,11 @@
 /* MEUS PREÇOS (Weslei, 28/09, modelo de teste): os produtos que esta pessoa
    acompanha, com o preço de agora, quanto caiu ou subiu desde que começou a
    acompanhar, o menor preço visto e o histórico. Cada botão de compra leva o
-   link de afiliado. Atualiza sozinha a cada minuto. */
+   link de afiliado. Atualiza sozinha a cada minuto.
+   Preço de agora = última leitura do histórico (09/12/2026, bug do Omo 7 L):
+   a coluna preco_atual do banco fica velha quando uma pesquisa grava uma
+   leitura nova; destaque, queda, veredito e "conferido há" derivam da
+   leitura mais recente (src/lib/resumo-meus-precos.ts), nunca da coluna. */
 import { CompararPreco } from "@/components/BotoesCartao";
 import { AvisoTelegram } from "@/components/AvisoTelegram";
 import { Link } from "@tanstack/react-router";
@@ -17,6 +21,7 @@ import { AnimacaoAcompanhar } from "@/components/AnimacaoAcompanhar";
 import { VerDetalhesVitrine } from "@/components/DetalhesVitrine";
 import { GraficoHistoricoPreco } from "@/components/GraficoHistoricoPreco";
 import { atalhosDoAlvo, lerReais, vereditoDoPreco } from "@/lib/veredito-preco";
+import { resumoDoAcompanhamento } from "@/lib/resumo-meus-precos";
 
 
 /* Conta por e-mail (04/11): convite para levar os preços a outros aparelhos. */
@@ -98,13 +103,18 @@ function Cartao({
   logado: boolean;
   mudarAlvo: (id: number, alvo: number | null) => void;
 }) {
+  /* Preço de agora = última leitura do histórico (09/12/2026): a coluna
+     preco_atual fica velha quando uma pesquisa grava uma leitura nova em
+     precos_vistos; destaque, queda, veredito, atalhos e "conferido há"
+     derivam daqui, nunca da coluna. */
+  const resumo = resumoDoAcompanhamento(i);
+  const precoAtual = resumo.precoAtual;
   const base = i.preco_ao_seguir;
-  const dif =
-    base != null && i.preco_atual != null ? Math.round((i.preco_atual - base) * 100) / 100 : null;
-  const noAlvo = i.preco_alvo != null && i.preco_atual != null && i.preco_atual <= i.preco_alvo;
-  const veredito = vereditoDoPreco(i.historico ?? [], i.preco_atual);
+  const dif = resumo.variacao;
+  const noAlvo = i.preco_alvo != null && precoAtual != null && precoAtual <= i.preco_alvo;
+  const veredito = vereditoDoPreco(i.historico ?? [], precoAtual);
   const pagamento =
-    i.preco_pix != null && i.preco_atual != null && Math.abs(i.preco_pix - i.preco_atual) < 0.5
+    i.preco_pix != null && precoAtual != null && Math.abs(i.preco_pix - precoAtual) < 0.5
       ? `no Pix${i.parcelas ? ` · ou ${brl(i.parcelas.total ?? i.preco_cheio)} em ${i.parcelas.vezes}x${i.parcelas.semJuros ? " sem juros" : ""}` : ""}`
       : null;
   return (
@@ -120,7 +130,7 @@ function Cartao({
             chave={i.url}
             titulo={i.titulo ?? "Produto acompanhado"}
             imagem={i.imagem}
-            preco={i.preco_atual}
+            preco={precoAtual}
             link={i.link}
             urlProduto={i.url}
             className="shrink-0"
@@ -147,7 +157,7 @@ function Cartao({
             </p>
           )}
           <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-foreground">
-            <span className="text-lg font-extrabold tabular-nums">{brl(i.preco_atual)}</span>
+            <span className="text-lg font-extrabold tabular-nums">{brl(precoAtual)}</span>
             {pagamento && <span className="text-[11px] text-secondary-ink">{pagamento}</span>}
           </p>
           {dif != null && Math.abs(dif) >= 0.5 ? (
@@ -199,9 +209,9 @@ function Cartao({
       )}
       <GraficoHistoricoPreco pontos={i.historico ?? []} alvo={i.preco_alvo} />
       <p className="mt-1 text-[10px] text-secondary-ink">
-        Conferido {haQuanto(i.ultima_leitura) ?? "—"}
+        Conferido {haQuanto(resumo.conferidoEm) ?? "—"}
         {i.proxima_leitura ? ` · próxima conferência ${daquiA(i.proxima_leitura)}` : ""}
-        {i.menor_preco != null ? ` · menor preço visto: ${brl(i.menor_preco)}` : ""}
+        {resumo.menorVisto != null ? ` · menor preço visto: ${brl(resumo.menorVisto)}` : ""}
       </p>
       <div className="mt-2 flex flex-wrap gap-2">
         {ehLinkDeAfiliado(i.link) && (
@@ -243,6 +253,8 @@ function PrecoAlvo({
   i: Item;
   mudarAlvo: (id: number, alvo: number | null) => void;
 }) {
+  /* Atalhos sobre o preço da última leitura, igual ao destaque do cartão. */
+  const precoAtual = resumoDoAcompanhamento(i).precoAtual;
   const [aberto, setAberto] = useState(false);
   const [texto, setTexto] = useState("");
   const [estado, setEstado] = useState<"parado" | "salvando" | "erro">("parado");
@@ -305,7 +317,7 @@ function PrecoAlvo({
     >
       <p className="text-xs font-semibold text-foreground">Me avise quando chegar a</p>
       <div className="mt-1.5 flex flex-wrap gap-1.5">
-        {atalhosDoAlvo(i.preco_atual).map((a) => (
+        {atalhosDoAlvo(precoAtual).map((a) => (
           <button
             key={a.rotulo}
             type="button"
