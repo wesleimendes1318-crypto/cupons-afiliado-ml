@@ -365,7 +365,7 @@ export function donoProvado(
 export async function ehLinkDeCompraVerificado(
   u: unknown,
   de?: Marketplace,
-  opts?: ProvaDeDono & { codigos?: CodigosAfiliado | null; buscar?: BuscarEncurtado },
+  opts?: ProvaDeDono & { codigos?: CodigosAfiliado | null | undefined; buscar?: BuscarEncurtado | undefined },
 ): Promise<boolean> {
   if (typeof u !== "string") return false;
   const link = u.trim();
@@ -389,7 +389,7 @@ export async function ehLinkDeCompraVerificado(
     meli.la que o cliente colou nunca volta como link de compra. */
 export async function soAfiliadoVerificado(
   u: unknown,
-  opts?: ProvaDeDono & { codigos?: CodigosAfiliado | null; buscar?: BuscarEncurtado },
+  opts?: ProvaDeDono & { codigos?: CodigosAfiliado | null | undefined; buscar?: BuscarEncurtado | undefined },
 ): Promise<string | null> {
   if (typeof u !== "string") return null;
   const ok = await ehLinkDeCompraVerificado(u, "mercadolivre", opts);
@@ -530,7 +530,7 @@ export function acoesDoProduto(
 export async function acoesDoProdutoVerificadas(
   link: string | null | undefined,
   urlProduto: string | null | undefined,
-  opts?: ProvaDeDono & { codigos?: CodigosAfiliado | null; buscar?: BuscarEncurtado },
+  opts?: ProvaDeDono & { codigos?: CodigosAfiliado | null | undefined; buscar?: BuscarEncurtado | undefined },
 ): Promise<{ comprar: { href: string } | { gerar: string } | null; comparar: string | null }> {
   const abs = (u: string | null | undefined) =>
     !u

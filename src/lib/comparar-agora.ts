@@ -10,14 +10,20 @@
    - preço de cada loja e frete pela lista (shipping.cost 0 ou free_shipping
      = grátis; cost > 0 = pago, valor para o CEP não simulado aqui).
    - link de afiliado: só o meli.la já gerado antes para o MESMO anúncio
-     (link_do_anuncio); sem ele, o botão da tela gera no clique (VerNaLoja)
-     e, com a extensão parada, cai no link de reserva da página do produto.
+     (link_do_anuncio), com o DONO provado (B4-servidor, 09/12: o código tem
+     que estar na lista dele; o formato sozinho não basta); sem ele, o botão
+     da tela gera no clique (VerNaLoja) e, com a extensão parada, cai no link
+     de reserva da página do produto.
    - sem ficha de catálogo (anúncio avulso ou link de perfil): devolve só o
      nome lido no endereço; a tela busca o produto no catálogo pelo nome.
    Nada de modelo de linguagem, nada da conta de afiliado: só a API oficial
    do Mercado Livre (só leitura) e o banco. */
 import { analisarLink } from "@/lib/analisar-link";
-import { ehLinkDeAfiliado } from "@/lib/afiliado";
+import {
+  carregarCodigosAfiliado,
+  soAfiliadoVerificado,
+  type CodigosAfiliado,
+} from "@/lib/afiliado";
 import { resolverEncurtado } from "@/lib/identificar-link";
 import { mlGet } from "@/lib/ml-api";
 import { apelidos, freteDaOferta, idsDoLink, ofertasDoCatalogo } from "@/lib/mesmo-produto";
@@ -74,7 +80,11 @@ function ofertaDaLista(o: Record<string, unknown>): Oferta | null {
   };
 }
 
-async function linksConhecidos(itens: string[]) {
+async function linksConhecidos(
+  itens: string[],
+  codigos?: CodigosAfiliado | null,
+  colado?: string | null,
+) {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const pares = await Promise.all(
     itens.map(async (item) => {
@@ -84,7 +94,9 @@ async function linksConhecidos(itens: string[]) {
           { p_item: item } as never,
         );
         const link: unknown = data;
-        return [item, ehLinkDeAfiliado(link) ? link.trim() : null] as const;
+        /* B4-servidor (09/12): o link guardado só volta com o dono provado;
+           o colado (o que o cliente digitou) nunca volta como link de compra. */
+        return [item, await soAfiliadoVerificado(link, { colado, codigos })] as const;
       } catch {
         return [item, null] as const;
       }
@@ -143,11 +155,13 @@ export async function compararAgora(entrada: string): Promise<ResultadoAgora> {
   const outras = [...porLoja.values()].sort((a, b) => a.preco - b.preco).slice(0, MAX_LOJAS);
 
   const trilha: string[] = [];
+  /* B4-servidor (09/12): os códigos do Weslei, lidos uma vez por chamada. */
+  const codigos = await carregarCodigosAfiliado();
   const [nomes, links] = await Promise.all([
     apelidos([colado.sellerId, ...outras.map((o) => o.sellerId)], trilha).catch(
       () => new Map<number, string | null>(),
     ),
-    linksConhecidos([colado.item, ...outras.map((o) => o.item)]).catch(
+    linksConhecidos([colado.item, ...outras.map((o) => o.item)], codigos, entrada).catch(
       () => new Map<string, string | null>(),
     ),
   ]);

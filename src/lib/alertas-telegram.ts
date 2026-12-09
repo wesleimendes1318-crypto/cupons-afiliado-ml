@@ -5,10 +5,11 @@
    - enviarAlertas: o gatilho do banco marca o aviso como pendente quando a
      leitura do preço chega no preço-alvo (ou, sem alvo, cai 1% ou mais) e
      chama operacao?tarefa=alertas, que manda a mensagem.
-   Regras de sempre: botão de compra só com link de afiliado (meli.la);
-   sem ele, o botão abre a comparação no site. Frete em linha própria e sem
-   valor inventado: a leitura do preço não traz o frete. */
-import { ehLinkDeAfiliado } from "@/lib/afiliado";
+   Regras de sempre: botão de compra só com link de afiliado (meli.la), com
+   o DONO provado (B4-servidor, 09/12); sem ele, o botão abre a comparação
+   no site. Frete em linha própria e sem valor inventado: a leitura do preço
+   não traz o frete. */
+import { carregarCodigosAfiliado, soAfiliadoVerificado } from "@/lib/afiliado";
 import { html, SITE, telegram } from "@/lib/telegram";
 
 type Db = Awaited<typeof import("@/integrations/supabase/client.server")>["supabaseAdmin"];
@@ -52,6 +53,8 @@ export async function ligarAlerta(db: Db, token: string, chatId: number, codigo:
 export async function enviarAlertas(db: Db) {
   const token = process.env["API_TELEGRAM"];
   if (!token) return { ok: false, erro: "sem token do bot" };
+  /* B4-servidor (09/12): os códigos do Weslei, lidos uma vez por chamada. */
+  const codigos = await carregarCodigosAfiliado();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const t = db as any;
   const { data: pendentes } = await t
@@ -106,7 +109,10 @@ export async function enviarAlertas(db: Db) {
       hora ? `🕒 Preço lido em ${hora}` : null,
     ].filter((l): l is string => l != null);
     const botoes: Array<Array<{ text: string; url: string }>> = [];
-    if (ehLinkDeAfiliado(m.link)) botoes.push([{ text: "🛡️ Comprar com segurança", url: m.link }]);
+    /* B4-servidor (09/12): só o link do Weslei vira botão de compra; sem
+       prova de dono, só o botão da comparação. */
+    if (await soAfiliadoVerificado(m.link, { codigos }))
+      botoes.push([{ text: "🛡️ Comprar com segurança", url: m.link }]);
     if (m.url)
       botoes.push([
         {

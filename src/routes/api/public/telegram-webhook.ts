@@ -23,13 +23,20 @@ import { analisarLink, type AnaliseLink } from "@/lib/analisar-link";
 import { identificarLink } from "@/lib/identificar-link";
 import { origemDoStart } from "@/lib/telegram-publico";
 import { ligarAlerta, RE_START_ALERTA } from "@/lib/alertas-telegram";
-import { ehLinkDeAfiliado } from "@/lib/afiliado";
+import {
+  analiseSoComAfiliadoVerificada,
+  carregarCodigosAfiliado,
+  soAfiliadoVerificado,
+} from "@/lib/afiliado";
 
 /* BOT DO TELEGRAM (Weslei, 02/10). O cliente manda o link de um anúncio
    (longo ou meli.la) e recebe a mesma comparação do site, pelas MESMAS regras
    (opcoesDaAnalise + decisaoDaTela): melhor preço do mesmo produto pelo total
    com o frete conhecido, Melhor alternativa, loja oficial, Pix x parcelado e
    frete em linha própria. Só entram opções com link de afiliado do Weslei.
+   B4-servidor (09/12): a análise guardada passa pela limpeza verificada
+   (analiseSoComAfiliadoVerificada) antes de virar mensagem, e o link do
+   pedido passa por soAfiliadoVerificado: o formato sozinho não prova o dono.
    Token em API_TELEGRAM (Secrets); o Telegram assina cada chamada com o
    segredo registrado em /api/public/telegram-setup. */
 
@@ -195,24 +202,36 @@ export const Route = createFileRoute("/api/public/telegram-webhook")({
         }
 
         if (linha?.status === "pronto" && linha.analise) {
-          let msg = mensagemDaComparacao(linha.analise, linha.link ?? null, urlColado);
+          /* B4-servidor (09/12): só o link do Weslei vira mensagem: a análise
+             guardada e o link do pedido passam pela prova de dono; o resto
+             vira null e a compra cai para o site (que gera o link no clique).
+             A validação é antes do prazo, porque aplicarPrazo só filtra a
+             análise validada (não acrescenta link). */
+          const codigos = await carregarCodigosAfiliado();
+          const analise = await analiseSoComAfiliadoVerificada(
+            linha.analise,
+            urlColado,
+            codigos,
+          );
+          const link = await soAfiliadoVerificado(linha.link, { colado: urlColado, codigos });
+          let msg = mensagemDaComparacao(analise, link, urlColado);
           if (limite && cep) {
             const { data: alvo } = await db
               .from("pedidos_link")
               .select("url_alvo")
               .eq("id", id)
               .maybeSingle();
-            const mapa = itensDaAnalise(linha.analise, alvo?.url_alvo ?? urlColado);
+            const mapa = itensDaAnalise(analise, alvo?.url_alvo ?? urlColado);
             const porItem = await prazosDosItens(Object.values(mapa), cep).catch(
               () => ({}) as Record<string, PrazoDoItem>,
             );
             const prazos: Record<string, PrazoDoItem> = {};
             for (const [k, item] of Object.entries(mapa)) prazos[k] = porItem[item] ?? null;
             msg = mensagemComPrazo(
-              linha.analise,
-              linha.link ?? null,
+              analise,
+              link,
               urlColado,
-              aplicarPrazo(linha.analise, prazos, limite),
+              aplicarPrazo(analise, prazos, limite),
               limite,
               cep,
             );
@@ -231,12 +250,14 @@ export const Route = createFileRoute("/api/public/telegram-webhook")({
           return new Response("OK");
         }
 
-        /* Sem resultado ainda: o link de afiliado do anúncio, se já saiu, e a
-           comparação completa no site. Nunca link sem afiliado. */
+        /* Sem resultado ainda: o link de afiliado do anúncio, se já saiu e
+           for do Weslei (dono provado), e a comparação completa no site.
+           Nunca link sem afiliado. */
+        const linkPendente = await soAfiliadoVerificado(linha?.link, { colado: urlColado });
         await enviar(
           "⏳ <b>A comparação ainda está rodando.</b>\n\n" +
-            (ehLinkDeAfiliado(linha?.link)
-              ? `🛒 Link do anúncio que você enviou:\n👉 ${html(linha.link)}\n\n`
+            (linkPendente
+              ? `🛒 Link do anúncio que você enviou:\n👉 ${html(linkPendente)}\n\n`
               : "") +
             `🔎 Acompanhe o resultado completo (atualiza sozinho):\n${SITE}/?link=${encodeURIComponent(urlColado)}`,
         );
