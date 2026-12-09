@@ -46,6 +46,9 @@ export type ResultadoBusca = {
   nome: string;
   imagem: string | null;
   preco: number | null;
+  /** Quando o preço exibido foi lido, quando ele veio do robô de preços
+      (precos_robo): sem ele, vale o lidoEm da resposta. */
+  precoLidoEm?: string | null;
   url: string;
   /** Frete grátis do anúncio de referência (null: não informado). */
   freteGratis?: boolean | null;

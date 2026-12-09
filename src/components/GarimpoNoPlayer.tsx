@@ -3,6 +3,8 @@ import { ArrowUpRight, Check, ChevronDown, Loader2, ShieldCheck } from "lucide-r
 
 import { ehLinkDeCompra, urlBuscaAmazon } from "@/lib/afiliado";
 import {
+  compararPorCustoTotal,
+  custoTotalDoGarimpo,
   pedirGarimpo,
   verGarimpo,
   type OfertaGarimpo,
@@ -117,13 +119,21 @@ export function GarimpoNoPlayer({
      (qualidade equivalente/superior, sem vir menos); cada grupo do mais
      barato para o mais caro. */
   const grupo = (o: OfertaGarimpo) => (o.relacao === "mesmo" ? 0 : parecidoIndicavel(o) ? 1 : 2);
+  /* Dentro de cada grupo, pelo CUSTO TOTAL (produto + frete), como o
+     veredito: ordenar pelo preço do produto punha na frente a oferta que o
+     veredito diz ser mais cara no total. */
   const conferidos = (resultado?.ofertas.filter((o) => o.relacao !== "busca") ?? []).sort(
-    (a, b) => grupo(a) - grupo(b) || a.preco - b.preco,
+    (a, b) => grupo(a) - grupo(b) || compararPorCustoTotal(a, b),
   );
   const daBusca = resultado?.ofertas.filter((o) => o.relacao === "busca") ?? [];
   const mesmoMaisBarato =
     referencia != null &&
-    conferidos.some((o) => o.relacao === "mesmo" && o.preco < referencia - 0.009);
+    conferidos.some(
+      (o) =>
+        o.relacao === "mesmo" &&
+        custoTotalDoGarimpo(o) != null &&
+        (custoTotalDoGarimpo(o) as number) < referencia - 0.009,
+    );
 
   return (
     <section

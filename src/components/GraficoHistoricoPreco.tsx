@@ -100,6 +100,7 @@ export function GraficoHistoricoPreco({
   const pct = (v: number, total: number) => `${(v / total) * 100}%`;
   const menor = Math.min(...valores);
   const maior = Math.max(...valores);
+  const rotuloPeriodo = PERIODOS.find((p) => p.id === periodo)?.rotulo ?? "";
 
   function aoMover(clientX: number, el: HTMLElement) {
     const r = el.getBoundingClientRect();
@@ -216,8 +217,14 @@ export function GraficoHistoricoPreco({
         </span>
         <span className="text-center">
           menor: {brl(menor)} · maior: {brl(maior)}
+          {periodo !== "tudo" && ` (${rotuloPeriodo})`}
         </span>
-        <span>agora</span>
+        <span>
+          {new Date(lista[lista.length - 1]!.em).toLocaleDateString("pt-BR", {
+            day: "2-digit",
+            month: "2-digit",
+          })}
+        </span>
       </figcaption>
     </figure>
   );

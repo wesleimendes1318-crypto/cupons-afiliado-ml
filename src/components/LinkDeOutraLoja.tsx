@@ -321,7 +321,7 @@ export function LinkDeOutraLoja({
           e.player !== "mercadolivre" &&
           (e.melhor?.relacao === "mesmo" || e.melhor?.relacao === "parecido"),
       )
-      .map((e) => ({ player: e.player, preco: e.melhor!.preco })),
+      .map((e) => ({ player: e.player, preco: e.melhor!.preco, total: e.melhor!.total })),
   );
 
   /* A melhor compra para a barra do celular: só com link de afiliado. */

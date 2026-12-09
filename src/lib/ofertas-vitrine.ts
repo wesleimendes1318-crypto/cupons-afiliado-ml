@@ -66,7 +66,18 @@ export type Oferta = {
   selo?: string;
 };
 
-const recente = (iso: string) => Date.now() - Date.parse(iso) < 24 * 3600_000;
+/* "Conferido hoje" é o dia do calendário em Brasília, não 24 h: uma
+   leitura de ontem às 19 h vista hoje às 18 h não é "hoje". */
+const recente = (iso: string) => {
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return false;
+  const dia = (ms: number) =>
+    new Date(ms).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
+  return dia(t) === dia(Date.now());
+};
+
+/* Exportado para teste (auditoria de valores, 09/12/2026). */
+export const conferidoHoje = recente;
 
 /* A melhor oferta de cada produto comparado: o mesmo produto em outra loja
    ou, se economiza mais, a alternativa (que só entra na vitrine com
@@ -74,12 +85,19 @@ const recente = (iso: string) => Date.now() - Date.parse(iso) < 24 * 3600_000;
 export function ofertaDo(bruto: ItemVitrine): Oferta | null {
   if (precoAbsurdo(bruto.preco, bruto.melhor_preco, bruto.alt_preco)) return null;
   const i = vitrineSemImpossivel(bruto);
+  /* A economia exibida é a diferença entre os dois preços do cartão (antes
+     menos preço): a guardada (ganho da análise) pode ser no custo total —
+     com frete — e o cartão mostra os preços do produto. Sem isso, o cartão
+     dizia "R$ 40,00 a menos" entre R$ 100,00 e R$ 80,00. A escolha entre
+     mesmo/alt continua pela economia guardada (maior economia real). */
+  const diferencaNoProduto = (preco: number | null, antes: number | null) =>
+    preco != null && antes != null ? Math.round((antes - preco) * 100) / 100 : 0;
   const mesmo =
     (i.economia ?? 0) > 0 && i.melhor_preco != null && i.preco != null
       ? {
           titulo: i.titulo,
           preco: i.melhor_preco,
-          economia: i.economia as number,
+          economia: diferencaNoProduto(i.melhor_preco, i.preco),
           loja: i.melhor_loja,
           link: ehLinkDeAfiliado(i.melhor_link) ? i.melhor_link : null,
           tipo: "mesmo" as const,
@@ -90,7 +108,7 @@ export function ofertaDo(bruto: ItemVitrine): Oferta | null {
       ? {
           titulo: i.alt_titulo ?? i.titulo,
           preco: i.alt_preco,
-          economia: i.alt_economia as number,
+          economia: diferencaNoProduto(i.alt_preco, i.preco),
           loja: i.alt_loja,
           link: ehLinkDeAfiliado(i.alt_link) ? i.alt_link : null,
           tipo: "parecido" as const,

@@ -371,7 +371,7 @@ export function doCatalogo(r: Resultado, lidoEm: string | undefined): CartaoDaBu
     outroLink: null,
     freteGratis: r.freteGratis ?? null,
     lojaOficial: r.lojaOficial === true,
-    quando: quandoFoiLido(lidoEm),
+    quando: quandoFoiLido(r.precoLidoEm ?? lidoEm),
     economia: r.economia ?? null,
     maisVendido: r.maisVendido ?? null,
     voltagem: r.voltagem ?? voltagemDoTexto(r.nome),
