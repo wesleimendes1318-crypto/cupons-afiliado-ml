@@ -134,7 +134,7 @@ export async function carregarAte(opcoes: {
   aprovar?: (r: Resultado) => boolean;
   /** Sibling terms added 4 at a time when every term ran out (06/11: "+20" never dies). */
   termosReserva?: string[];
-}): Promise<{ novos: Resultado[]; passos: PassoTermo[]; erro: string | null; travado: boolean }> {
+}): Promise<{ novos: Resultado[]; passos: PassoTermo[]; erro: string | null; travado: boolean; falhaRede: boolean }> {
   const passos = opcoes.passos.map((p) => ({ ...p }));
   const novos: Resultado[] = [];
   const titulos = TITULOS.get(opcoes.vistos) ?? [];
@@ -147,6 +147,10 @@ export async function carregarAte(opcoes: {
   /* Circuit breaker: two batches in a row with nothing inside the budget stop the load. */
   let lotesVazios = 0;
   let travado = false;
+  /* 09/12: o catálogo respondeu com erro (rede, 429 ou 5xx). Lote vazio
+     (200 sem nada na faixa) não é falha: a segunda passada "frete a
+     calcular" só é pulada na falha real. */
+  let falhaRede = false;
   /* Speed (Weslei, 05/11): up to 3 terms read at the same time. */
   while (chamadas < maximo && novos.length < opcoes.alvo) {
     if (opcoes.cancelado?.()) break;
@@ -177,6 +181,7 @@ export async function carregarAte(opcoes: {
       const passo = passos[lote[i]!]!;
       if (!r.resposta) {
         erro = r.erro;
+        if (r.status === 0 || r.status === 429 || r.status >= 500) falhaRede = true;
         /* Too many requests: stop and let "+20 opções" try again later. */
         if (r.status === 429 || ++falhas >= 3) parar = true;
         /* 07/11: only a permanent answer ends the term; a 429 or a network
@@ -218,5 +223,5 @@ export async function carregarAte(opcoes: {
       break;
     }
   }
-  return { novos, passos, erro: novos.length ? null : erro, travado };
+  return { novos, passos, erro: novos.length ? null : erro, travado, falhaRede };
 }

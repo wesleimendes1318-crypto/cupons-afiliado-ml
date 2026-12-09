@@ -242,9 +242,11 @@ function PaginaAmigoSecreto() {
          fewer, the same terms complete with "frete a calcular" listings
          (price inside the budget, shipping shown on the card). */
       const faltam = META_POR_VITRINE - (v.produtos.length + r.novos.length);
-      /* 26/11: no second pass when the first one was cut by the breaker or a
-         429 (the catalog is not answering), and a short one otherwise. */
-      if (alvo === META_POR_VITRINE && !faixa.freteACalcular && faltam > 0 && !r.travado) {
+      /* 26/11: no second pass when the catalog is not answering (429, rede
+         ou 5xx), and a short one otherwise. 09/12: an empty first pass
+         (travado por vazio, sem falha de rede) DOES get the second pass —
+         that is when "frete a calcular" fills the showcase. */
+      if (alvo === META_POR_VITRINE && !faixa.freteACalcular && faltam > 0 && !r.falhaRede) {
         await carregarAte({
           maxChamadas: 6,
           passos: passosIniciais(ampliarTermos(v.termosBusca, ctx)),

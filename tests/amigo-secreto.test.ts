@@ -101,6 +101,16 @@ describe("amigo secreto: faixa com custo real", () => {
     expect(cabeNaFaixa({ preco: 30, freteGratis: true }, null, 50)).toBe(true);
   });
 
+  test("preço do robô (frete desconhecido) só entra com frete a calcular", () => {
+    /* Preço buy box lido pela extensão: freteGratis null. No modo estrito
+       não cabe (frete desconhecido); na segunda passada, com frete a
+       calcular, o preço dentro da faixa basta. */
+    expect(cabeNaFaixa({ preco: 90, freteGratis: null }, 80, 100)).toBe(false);
+    expect(cabeNaFaixa({ preco: 90, freteGratis: null }, 80, 100, true)).toBe(true);
+    expect(cabeNaFaixa({ preco: 150, freteGratis: null }, 80, 100, true)).toBe(false);
+    expect(cabeNaFaixa({ preco: null, freteGratis: null }, 80, 100, true)).toBe(false);
+  });
+
   test("termos em rodízio, sem repetir anúncio entre vitrines, até a meta", async () => {
     let n = 0;
     const lotes: Record<string, number> = {};
@@ -134,6 +144,33 @@ describe("amigo secreto: faixa com custo real", () => {
       expect(r.novos.every((x) => x.preco === 90)).toBe(true);
       /* round-robin: every term was read */
       expect(Object.keys(lotes).sort()).toEqual(["a", "b", "c"]);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  test("lote vazio trava sem falha de rede; 429 é falha de rede", async () => {
+    const original = globalThis.fetch;
+    /* Catálogo responde 200 sem nada na faixa: travado por vazio, mas a
+       segunda passada "frete a calcular" pode rodar (falhaRede false). */
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ resultados: [], proximo: 0, variantes: [] }))) as unknown as typeof fetch;
+    try {
+      const vazio = await carregarAte({ passos: passosIniciais(["a", "b", "c"]), faixa: { min: 80, max: 100 }, vistos: new Set(), alvo: 50 });
+      expect(vazio.novos).toEqual([]);
+      expect(vazio.travado).toBe(true);
+      expect(vazio.falhaRede).toBe(false);
+    } finally {
+      globalThis.fetch = original;
+    }
+    /* 429: o catálogo não está respondendo — a segunda passada é pulada. */
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ erro: "Muitas buscas seguidas." }), { status: 429 })) as unknown as typeof fetch;
+    try {
+      const limite = await carregarAte({ passos: passosIniciais(["a", "b", "c"]), faixa: { min: 80, max: 100 }, vistos: new Set(), alvo: 50 });
+      expect(limite.novos).toEqual([]);
+      expect(limite.travado).toBe(true);
+      expect(limite.falhaRede).toBe(true);
     } finally {
       globalThis.fetch = original;
     }
