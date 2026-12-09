@@ -13,6 +13,7 @@ import {
 import { buscaGuiada, normalizarBusca, type ResultadoBusca } from "@/lib/busca-guiada";
 import { extrairIntencaoRapida, foraDaIntencao } from "@/lib/busca-intencao";
 import { repetido } from "@/lib/curadoria";
+import { comPrecosDoRobo } from "@/lib/precos-robo";
 import { excedeuLimite, json, origemPermitida, respostaOptions } from "@/lib/public-ai-api";
 
 /* AMIGO SECRETO (05/11): one page of ONE search term of a showcase, from the
@@ -188,7 +189,17 @@ export const Route = createFileRoute("/api/public/amigo-secreto-vitrine")({
             });
           return json(request, { erro: "A busca não respondeu agora. Tente de novo." }, 502);
         }
-        const aoVivo = achado.resultados.filter(cabe);
+        /* Preços do robô (09/12): sem ofertas na API, o catálogo devolve o
+           produto sem preço; o preço buy box lido pela extensão (até 12 h)
+           preenche antes do filtro de faixa — sem preço, nada cabe. */
+        const aoVivo = (
+          await comPrecosDoRobo(db, {
+            resumo: "",
+            buscas: [e.termo],
+            resultados: achado.resultados,
+            enfileirados: 0,
+          })
+        ).resultados.filter(cabe);
         const todos = juntar(achados, aoVivo, doAcervo);
         const resposta: Guardada = {
           /* Most wanted first (best sellers, trending, most compared, official

@@ -51,6 +51,7 @@ import {
   type ReceitaML,
   type MensagemCopiloto,
 } from "@/lib/copiloto-admin";
+import { linkConexaoMl } from "@/lib/ml-conexao-admin";
 import {
   baixarDossie,
   buscasDoDia,
@@ -630,6 +631,10 @@ function Admin() {
                 valor={inteiro(p.saude.ofertas_24h)}
               />
             </ul>
+          </Cartao>
+
+          <Cartao titulo="Mercado Livre — API oficial" sub="Conexão da conta para ler as ofertas" atraso={490}>
+            <ConexaoMl />
           </Cartao>
         </section>
 
@@ -1764,6 +1769,83 @@ function TextoSimples({ texto }: { texto: string }) {
         return <p key={i}>{negrito(t)}</p>;
       })}
     </div>
+  );
+}
+
+/* CONEXÃO DO MERCADO LIVRE (09/12/2026): o link de conexão só existe aqui.
+   A rota /api/public/ml-conectar exige a chave de conexão do banco, e o
+   botão pede a URL completa à função de servidor (que garante a chave) e a
+   abre numa aba nova, com o Weslei logado no Mercado Livre. A chave nunca
+   aparece na tela. */
+function ConexaoMl() {
+  const [estado, setEstado] = useState<"carregando" | "pronto" | "negado" | "sem_credencial" | "erro">(
+    "carregando",
+  );
+  const [conectado, setConectado] = useState(false);
+  const [abrindo, setAbrindo] = useState(false);
+
+  useEffect(() => {
+    let vivo = true;
+    linkConexaoMl()
+      .then((r) => {
+        if (!vivo) return;
+        if ("erro" in r) setEstado(r.erro === "negado" ? "negado" : "sem_credencial");
+        else {
+          setConectado(r.conectado);
+          setEstado("pronto");
+        }
+      })
+      .catch(() => {
+        if (vivo) setEstado("erro");
+      });
+    return () => {
+      vivo = false;
+    };
+  }, []);
+
+  const conectar = async () => {
+    setAbrindo(true);
+    try {
+      const r = await linkConexaoMl();
+      if ("url" in r) window.open(r.url, "_blank", "noopener");
+      else setEstado(r.erro === "negado" ? "negado" : "sem_credencial");
+    } catch {
+      setEstado("erro");
+    }
+    setAbrindo(false);
+  };
+
+  const valor =
+    estado === "carregando"
+      ? "conferindo..."
+      : estado === "pronto" && conectado
+        ? "conectada · as ofertas voltam à busca"
+        : estado === "pronto"
+          ? "não conectada — autorize para devolver as ofertas"
+          : estado === "sem_credencial"
+            ? "faltam ML_CLIENT_ID e ML_CLIENT_SECRET nos Secrets"
+            : estado === "negado"
+              ? "conta sem acesso de fundador"
+              : "não consegui conferir agora";
+  return (
+    <ul className="space-y-3 text-sm">
+      <Linha ok={estado === "pronto" && conectado} rotulo="Conta do Mercado Livre" valor={valor} />
+      <li>
+        <button
+          type="button"
+          onClick={() => void conectar()}
+          disabled={abrindo || estado === "carregando"}
+          className="inline-flex items-center gap-2 rounded-full bg-[#0071e3] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#0077ed] active:scale-[0.98] disabled:opacity-60"
+        >
+          {abrindo ? "Abrindo..." : "Conectar conta do Mercado Livre"}
+        </button>
+        <p className="mt-2 text-xs leading-relaxed text-[#6e6e73]">
+          Abre o Mercado Livre (logado na conta do Weslei) para autorizar o aplicativo. Depois de
+          autorizar, a página mostra o teste das ofertas — inclusive se a leitura de ofertas
+          voltou.
+        </p>
+      </li>
+    </ul>
   );
 }
 

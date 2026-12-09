@@ -218,9 +218,13 @@ export function temCredencialMl() {
 
 /* ------------------------------------------------ conexao da conta (OAuth)
 
-   O caminho oficial: o Weslei abre /api/public/ml-conectar no navegador onde
-   esta logado, autoriza o aplicativo dele no Mercado Livre, e o retorno
-   (/api/public/ml-retorno) troca o codigo pelo token e guarda no banco. */
+   O caminho oficial: o Weslei, logado no /admin (cartao "Mercado Livre -
+   API oficial"), pede o link de conexao; a funcao de servidor garante a
+   chave de conexao no banco e devolve a URL completa. Ele abre essa URL no
+   navegador onde esta logado no Mercado Livre, autoriza o aplicativo dele,
+   e o retorno (/api/public/ml-retorno) troca o codigo pelo token, guarda no
+   banco e ja testa quais enderecos da API respondem (inclusive
+   /products/{id}/items, que hoje devolve 403 ao token do aplicativo). */
 
 /* URL de retorno do OAuth do Mercado Livre (N7, 09/12/2026): vem de
    ML_URL_RETORNO (Secrets) quando definida; sem ela, o domínio de produção
