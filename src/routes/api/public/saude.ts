@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { chaveDeServico } from "@/integrations/supabase/projeto";
+import { temCredencialMl, ultimoErroMl } from "@/lib/ml-api";
 import { excedeuLimite } from "@/lib/public-ai-api";
 
 /* SAÚDE DO SITE (16/10: a consulta do Lovable ao banco deu 504 por horas e o
@@ -48,7 +49,12 @@ export const Route = createFileRoute("/api/public/saude")({
               db
                 .from("sinc_config")
                 .select("chave, valor")
-                .in("chave", ["versao_extensao", "extensao_pausada", "operacao_pausada"]),
+                .in("chave", [
+                  "versao_extensao",
+                  "extensao_pausada",
+                  "operacao_pausada",
+                  "ml_token_ate",
+                ]),
             ),
             comPrazo(
               db
@@ -96,6 +102,10 @@ export const Route = createFileRoute("/api/public/saude")({
             );
           }
           const valor = (c: string) => cfg.find((x) => x.chave === c)?.valor ?? null;
+          /* 09/12: estado do Mercado Livre (só booleanos e datas, sem segredo):
+             sem credencial, o token guardado expirou em 12/10/2026 e a busca
+             vive só do estoque próprio desde então. */
+          const mlAte = Number(valor("ml_token_ate") ?? 0) || null;
           const u = (
             dados(ultimo) as Array<{ criado_em: string; atendido_em: string | null }>
           )?.[0];
@@ -115,6 +125,12 @@ export const Route = createFileRoute("/api/public/saude")({
               pausada: valor("extensao_pausada") === "true",
             },
             operacaoPausada: valor("operacao_pausada") === "true",
+            ml: {
+              temCredencial: temCredencialMl(),
+              tokenExpiraEm: mlAte ? new Date(mlAte).toISOString() : null,
+              tokenExpirado: mlAte != null ? Date.now() > mlAte : null,
+              ultimoErro: ultimoErroMl(),
+            },
             ultimoProntoHaMin: u ? minutosDesde(u.atendido_em ?? u.criado_em) : null,
             ultimaHora: lista
               ? {

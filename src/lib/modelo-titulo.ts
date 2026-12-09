@@ -68,6 +68,7 @@ export function diferencaDeModelo(
   return `Modelo: ${descricao(vo, go)} -> ${descricao(vc, gc)}`;
 }
 
+
 /* Same as normalizar (busca-sugestoes.ts); copied because this file must stay
    a leaf (busca-sugestoes -> conferir-produto -> modelo-titulo). */
 function normalizar(s: string): string {

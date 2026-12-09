@@ -17,7 +17,7 @@ import { ACERVO_HORAS, curinga } from "@/lib/acervo";
 import { curarResultados } from "@/lib/curadoria";
 import { ampliarDominios, DOMINIOS_CALCADOS, soCalcados } from "@/lib/familias-dominio";
 import { ErroApiMl, mlGet } from "@/lib/ml-api";
-import { nomeTemOTipo, termoDoProduto, tipoDoProduto } from "@/lib/termo-busca";
+import { formasDoTipo, nomeTemOTipo, termoDoProduto, tipoDoProduto } from "@/lib/termo-busca";
 import {
   acessorioDoPedido,
   buscasDeRoupa,
@@ -96,6 +96,9 @@ export type RespostaBusca = {
   variantes?: string[];
   /** Próxima leitura do "Carregar mais" (null = o catálogo acabou). */
   proximo?: number | null;
+  /** A API do Mercado Livre falhou em todas as leituras e não há o que
+      mostrar: a rota responde 502 em vez de lista vazia silenciosa. */
+  falhaApi?: boolean;
 };
 
 /** Intenção universal (27/10, "tomada para banheiro" não traz HDMI, antena
@@ -441,6 +444,9 @@ export async function buscarNoCatalogo(
     tipoDaBusca?: boolean;
     /** Título fora da intenção (termo negativo): nem lê a oferta. */
     rejeitar?: (nome: string) => boolean;
+    /** Contador de leituras do catálogo recusadas pela API oficial (09/12:
+        alimenta o `falhaApi` da resposta, para o 502 honesto). */
+    contagem?: { errosApi: number };
     /** Ofertas lidas no máximo (padrão 18). */
     teto?: number;
     /** Produtos que já estão na tela: nem gastam a leitura da oferta. */
@@ -464,6 +470,7 @@ export async function buscarNoCatalogo(
         return r.results ?? [];
       } catch (e) {
         if (!(e instanceof ErroApiMl)) throw e;
+        if (opcoes.contagem) opcoes.contagem.errosApi += 1;
         return [] as ProdutoDoCatalogo[];
       }
     }),
@@ -634,6 +641,7 @@ async function doEstoque(
       ? consulta.in("dominio_ml", [...opcoes.dominios])
       : consulta.or(
           tipos
+            .flatMap(formasDoTipo)
             .map((t) => `nome.ilike.%${t.replace(/[^a-z0-9]/g, "").replace(/(es|s)$/, "")}%`)
             .join(","),
         );
@@ -648,6 +656,7 @@ async function doEstoque(
           .gte("atualizado_em", new Date(Date.now() - ACERVO_HORAS * 3600_000).toISOString())
           .or(
             tipos
+              .flatMap(formasDoTipo)
               .map(
                 (t) =>
                   `nome.ilike.%${curinga(t.replace(/[^a-z0-9]/g, "").replace(/(es|s)$/, ""))}%`,
@@ -796,6 +805,8 @@ export async function buscaGuiada(
      placa de R$ 479 na busca de lava e seca). */
   const piso = intencao.precoMin || intencao.precoMax ? null : pisoDoAparelho(q);
   const maximo = 48;
+  /* 09/12: quantas leituras do catálogo a API oficial recusou nesta busca. */
+  const contagem = { errosApi: 0 };
   const opcoes = {
     precoMin: intencao.precoMin,
     precoMax: intencao.precoMax,
@@ -804,6 +815,7 @@ export async function buscaGuiada(
     rejeitar: (nome: string) => foraDaIntencao(nome, intencao, q),
     max: maximo,
     teto: 80,
+    contagem,
   };
   const excluir = new Set(anterior.excluir ?? []);
   let achados: ResultadoBusca[] = [];
@@ -887,6 +899,7 @@ export async function buscaGuiada(
         ),
         variantes: [],
         proximo: null,
+        falhaApi: false,
       };
     }
     juntar(
@@ -907,6 +920,7 @@ export async function buscaGuiada(
         ),
         variantes: [],
         proximo: null,
+        falhaApi: false,
       };
     }
     /* Previsão de domínio errada não pode zerar a busca: refaz só pelo tipo.
@@ -1038,6 +1052,7 @@ export async function buscaGuiada(
     resultados,
     variantes,
     proximo,
+    falhaApi: contagem.errosApi > 0 && resultados.length === 0,
   };
 }
 

@@ -156,6 +156,7 @@ export const Route = createFileRoute("/api/public/buscar")({
             resultados: Awaited<ReturnType<typeof buscaGuiada>>["resultados"];
             variantes?: string[];
             proximo?: number | null;
+            falhaApi?: boolean;
           };
           try {
             if (modoProduto) {
@@ -294,7 +295,13 @@ export const Route = createFileRoute("/api/public/buscar")({
                 anunciosPecas.push({ id: p.id, chave: p.chave, marca: trava, modelo: peca });
             }
           }
+          /* 09/12: a API do Mercado Livre falhou e não há o que mostrar:
+             erro honesto em vez de lista vazia silenciosa (e nada fica
+             guardado: nem na tabela, nem na memória de 30 min). */
+          if (achado.falhaApi && !achado.resultados.length)
+            return { corpo: { erro: "A busca não respondeu agora. Tente de novo." }, status: 502 };
           const resposta: RespostaBusca = {
+            falhaApi: achado.falhaApi ?? false,
             /* Modelo citado e nada igual: diz isso em vez de mostrar outro. */
             resumo:
               exato && !achado.resultados.length && !pagina

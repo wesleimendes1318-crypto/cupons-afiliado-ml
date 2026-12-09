@@ -113,11 +113,33 @@ const SIGLAS = new Set(["tv", "ar", "pc"]);
 /* 27/11: "smart tv 50 4k" read "smart" as the type; the next word is the product. */
 const MODIFICADORES = new Set(["smart"]);
 
+/* 09/12: tipos de duas palavras. "air fryer" virava "air" e casava
+   "MacBook Air" no estoque; "ar condicionado" virava "ar" e casava qualquer
+   nome com "ar". O tipo composto é uma só palavra junta; a forma com espaço
+   é a que aparece nos nomes dos anúncios. */
+const TIPOS_COMPOSTOS: Array<{ re: RegExp; junto: string; espacado: string }> = [
+  { re: /\bair\s+fryer\b/, junto: "airfryer", espacado: "air fryer" },
+  { re: /\bar\s+condicionado\b/, junto: "arcondicionado", espacado: "ar condicionado" },
+];
+
+/** O tipo é composto ("airfryer"): o nome do anúncio usa a forma com espaço. */
+export function ehTipoComposto(tipo: string): boolean {
+  return TIPOS_COMPOSTOS.some((c) => c.junto === tipo);
+}
+
+/** Formas do tipo para casar no estoque: a junta e, se composto, a com espaço. */
+export function formasDoTipo(tipo: string): string[] {
+  const c = TIPOS_COMPOSTOS.find((x) => x.junto === tipo);
+  return c ? [c.junto, c.espacado] : [tipo];
+}
+
 /** Tipo do produto: a primeira palavra com letras que não é preposição
     ("Bebedouro Fonte Para Gatos" -> "bebedouro"). Reserva do filtro de
     categoria quando a API não prevê o domínio. */
 export function tipoDoProduto(titulo: string | null | undefined): string | null {
-  for (const p of semAcento(termoDoProduto(titulo, 12)).split(/[^a-z0-9]+/)) {
+  const limpo = semAcento(termoDoProduto(titulo, 12));
+  for (const c of TIPOS_COMPOSTOS) if (c.re.test(limpo)) return c.junto;
+  for (const p of limpo.split(/[^a-z0-9]+/)) {
     if (
       (p.length >= 3 || SIGLAS.has(p)) &&
       /[a-z]/.test(p) &&
@@ -136,5 +158,10 @@ export function nomeTemOTipo(nome: string, tipo: string | null): boolean {
     .replace(/[^a-z0-9]+/g, " ")
     .trim()} `;
   const raiz = tipo.replace(/(es|s)$/, "");
-  return n.includes(` ${tipo} `) || n.includes(` ${raiz} `) || n.includes(` ${raiz}s `);
+  if (n.includes(` ${tipo} `) || n.includes(` ${raiz} `) || n.includes(` ${raiz}s `))
+    return true;
+  /* Tipo composto ("airfryer"): o nome usa o espaço ("Air Fryer"), então
+     testa também a forma junta, só para os compostos conhecidos. */
+  if (ehTipoComposto(tipo)) return n.replace(/ /g, "").includes(tipo);
+  return false;
 }

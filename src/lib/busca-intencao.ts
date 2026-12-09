@@ -50,18 +50,24 @@ function contemSemEmendar(titulo: string, pedido: string) {
     pedido (Weslei, 28/10: "muito assertiva, no modelo, versões tudo"; "Nike
     TC 7900" trazia Vans Old Skool). Sem marca nem modelo, não filtra. */
 export function foraDoModelo(nome: string, marca?: string | null, modelo?: string | null) {
+  /* "PS5" no título é "PlayStation 5": sem a expansão, "PlayStation 5 Slim"
+     era descartado porque "playstation 5" não aparece no título "PS5 Slim". */
+  const nomeConferido = normalizar(nome).replace(/\bps ?([2345])\b/g, "playstation $1");
   const eco = ecossistemaDoPedido(marca, modelo);
   /* A linha já diz a marca ("iPhone" = Apple): a marca não precisa estar escrita. */
   const marcaImplicita = !!eco && !!modelo && eco.linha.test(normalizar(modelo));
   const pedidos = [marcaImplicita ? null : marca, modelo].filter(
     (v): v is string => !!v && junto(v).length >= 2,
   );
-  if (pedidos.some((v) => !contemSemEmendar(nome, v))) return true;
+  if (pedidos.some((v) => !contemSemEmendar(nomeConferido, v))) return true;
   if (eco) {
     const n = normalizar(nome);
     const pedido = normalizar(`${marca ?? ""} ${modelo ?? ""}`);
     if (ECOSSISTEMAS.some((r) => r !== eco && r.re.test(n) && !r.re.test(pedido))) return true;
   }
+  /* 09/12: a diferença de versão continua desqualificando (ordem do Weslei
+     de 28/10, registrada no teste "outra versão sai"): a armadilha não causou
+     o sintoma do print (a intenção ao vivo não travava modelo nenhum). */
   return !!modelo && diferencaDeModelo([marca, modelo].filter(Boolean).join(" "), nome) != null;
 }
 

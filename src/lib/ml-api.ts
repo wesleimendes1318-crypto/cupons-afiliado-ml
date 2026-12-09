@@ -184,6 +184,14 @@ function tokenUnico(forcarNovo: boolean): Promise<string | null> {
   return renovando;
 }
 
+/* Último erro da API oficial nesta instância (só status e caminho, sem
+   token): o /api/public/saude expõe para o diagnóstico. Antes, a falha era
+   engolida em silêncio e a busca voltava 0 resultados sem deixar rastro. */
+let ultimoErro: { status: number; caminho: string; quando: string } | null = null;
+export function ultimoErroMl() {
+  return ultimoErro;
+}
+
 export async function mlGet<T>(caminho: string): Promise<T> {
   for (let tentativa = 0; tentativa < 2; tentativa += 1) {
     const token = await tokenUnico(tentativa > 0);
@@ -196,10 +204,10 @@ export async function mlGet<T>(caminho: string): Promise<T> {
     });
     if (r.ok) return (await r.json()) as T;
     if (r.status === 401 && tentativa === 0 && token) continue;
-    throw new ErroApiMl(
-      r.status,
-      `API do Mercado Livre respondeu ${r.status} em ${caminho.split("?")[0]}`,
-    );
+    const caminhoLimpo = caminho.split("?")[0] ?? caminho;
+    ultimoErro = { status: r.status, caminho: caminhoLimpo, quando: new Date().toISOString() };
+    console.warn("[ml-api]", r.status, caminhoLimpo);
+    throw new ErroApiMl(r.status, `API do Mercado Livre respondeu ${r.status} em ${caminhoLimpo}`);
   }
   throw new ErroApiMl(401, "sem autorização na API do Mercado Livre");
 }
