@@ -5,15 +5,15 @@
    não deformar. Setas do teclado também andam pelos pontos. */
 import { useId, useMemo, useState } from "react";
 
-import type { PontoPreco } from "@/lib/veredito-preco";
+import {
+  filtrarPontosPorPeriodo,
+  PERIODOS_HISTORICO,
+  type PeriodoHistorico,
+  type PontoPreco,
+} from "@/lib/veredito-preco";
 
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-const PERIODOS = [
-  { id: "7", rotulo: "7 dias", dias: 7 },
-  { id: "30", rotulo: "30 dias", dias: 30 },
-  { id: "90", rotulo: "90 dias", dias: 90 },
-  { id: "tudo", rotulo: "Tudo", dias: null },
-] as const;
+const PERIODOS = PERIODOS_HISTORICO;
 const L = 300;
 const A = 100;
 const M = 8;
@@ -21,27 +21,33 @@ const M = 8;
 export function GraficoHistoricoPreco({
   pontos,
   alvo = null,
+  periodo: periodoExterno,
+  aoMudarPeriodo,
 }: {
   pontos: PontoPreco[];
   alvo?: number | null;
+  /* Controlado pelo cartão (M2, 09/12/2026): o selo "vale a pena" usa o
+     mesmo período; sem estas props, o gráfico guarda o período sozinho. */
+  periodo?: PeriodoHistorico;
+  aoMudarPeriodo?: (p: PeriodoHistorico) => void;
 }) {
   const id = useId();
-  const [periodo, setPeriodo] = useState<(typeof PERIODOS)[number]["id"]>("tudo");
+  const [periodoInterno, setPeriodoInterno] = useState<PeriodoHistorico>("tudo");
   const [sel, setSel] = useState<number | null>(null);
+  const periodo = periodoExterno ?? periodoInterno;
+  function mudarPeriodo(p: PeriodoHistorico) {
+    setPeriodoInterno(p);
+    aoMudarPeriodo?.(p);
+    setSel(null);
+  }
 
-  const todos = useMemo(
-    () =>
-      pontos
-        .filter((x) => x.p > 0 && !Number.isNaN(new Date(x.em).getTime()))
-        .sort((a, b) => new Date(a.em).getTime() - new Date(b.em).getTime()),
-    [pontos],
+  /* Mesma regra do veredito (filtrarPontosPorPeriodo): gráfico e selo
+     enxergam os mesmos pontos do período selecionado. */
+  const todos = useMemo(() => filtrarPontosPorPeriodo(pontos, "tudo"), [pontos]);
+  const lista = useMemo(
+    () => filtrarPontosPorPeriodo(pontos, periodo),
+    [pontos, periodo],
   );
-  const dias = PERIODOS.find((p) => p.id === periodo)!.dias;
-  const lista = useMemo(() => {
-    if (dias == null) return todos;
-    const corte = Date.now() - dias * 86400000;
-    return todos.filter((x) => new Date(x.em).getTime() >= corte);
-  }, [todos, dias]);
 
   if (todos.length < 2)
     return (
@@ -58,8 +64,7 @@ export function GraficoHistoricoPreco({
           type="button"
           aria-pressed={periodo === p.id}
           onClick={() => {
-            setPeriodo(p.id);
-            setSel(null);
+            mudarPeriodo(p.id);
           }}
           className={
             "min-h-7 rounded-full px-2 text-[11px] sm:px-2.5 font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#0071e3] " +

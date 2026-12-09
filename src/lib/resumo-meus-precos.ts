@@ -10,7 +10,19 @@
    recente do histórico — preço atual, queda desde o início, veredito e
    "conferido há". A coluna só vale quando não há histórico. O mínimo do
    período continua existindo como estatística (menorVisto), nunca como
-   preço atual. Função pura, sem acesso ao banco, para poder testar. */
+   preço atual. Função pura, sem acesso ao banco, para poder testar.
+   M1/M2 (09/12/2026): o veredito do cartão (vereditoDoCartao) usa como
+   agora o último ponto da série — nunca a coluna — e só os pontos do
+   período selecionado no gráfico, para o selo bater com o que o gráfico
+   mostra. A série ainda pode misturar vendedores até a migration M0 ser
+   aplicada no banco; aqui a correção é só no cálculo do cartão. */
+
+import {
+  filtrarPontosPorPeriodo,
+  vereditoDoPreco,
+  type PeriodoHistorico,
+  type Veredito,
+} from "./veredito-preco";
 
 export type PontoPreco = { p: number; em: string };
 
@@ -64,4 +76,22 @@ export function resumoDoAcompanhamento(i: LeituraAcompanhada): ResumoAcompanhame
       ? Math.round((precoAtual - i.preco_ao_seguir) * 100) / 100
       : null;
   return { precoAtual, conferidoEm, menorVisto, maiorVisto, variacao };
+}
+
+/** O selo "vale a pena comprar agora?" do cartão, na mesma base do gráfico.
+    M1: o agora é o preço da última leitura do histórico (resumo), nunca a
+    coluna preco_atual — que fica velha entre conferências. M2: mínimo,
+    média e "últimos N dias" saem só dos pontos do período selecionado, os
+    mesmos que o gráfico desenha. Sem histórico, vale a coluna como agora e
+    a série vazia vira sem-dados (Fase 1); sem preço nenhum, null (sem selo). */
+export function vereditoDoCartao(
+  i: LeituraAcompanhada,
+  periodo: PeriodoHistorico = "tudo",
+  agoraMs: number = Date.now(),
+): Veredito | null {
+  const agora = resumoDoAcompanhamento(i).precoAtual;
+  return vereditoDoPreco(
+    filtrarPontosPorPeriodo(i.historico ?? [], periodo, agoraMs),
+    agora,
+  );
 }
