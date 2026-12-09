@@ -20,8 +20,8 @@ import { ehLinkDeAfiliado } from "@/lib/afiliado";
 import { AnimacaoAcompanhar } from "@/components/AnimacaoAcompanhar";
 import { VerDetalhesVitrine } from "@/components/DetalhesVitrine";
 import { GraficoHistoricoPreco } from "@/components/GraficoHistoricoPreco";
-import { atalhosDoAlvo, lerReais, vereditoDoPreco } from "@/lib/veredito-preco";
-import { resumoDoAcompanhamento } from "@/lib/resumo-meus-precos";
+import { atalhosDoAlvo, lerReais, type PeriodoHistorico } from "@/lib/veredito-preco";
+import { resumoDoAcompanhamento, vereditoDoCartao } from "@/lib/resumo-meus-precos";
 
 
 /* Conta por e-mail (04/11): convite para levar os preços a outros aparelhos. */
@@ -106,13 +106,16 @@ function Cartao({
   /* Preço de agora = última leitura do histórico (09/12/2026): a coluna
      preco_atual fica velha quando uma pesquisa grava uma leitura nova em
      precos_vistos; destaque, queda, veredito, atalhos e "conferido há"
-     derivam daqui, nunca da coluna. */
+     derivam daqui, nunca da coluna. O veredito (M1/M2, 09/12/2026) usa o
+     último ponto da série como agora e só os pontos do período selecionado
+     no gráfico — o período vive no cartão para os dois andarem juntos. */
   const resumo = resumoDoAcompanhamento(i);
   const precoAtual = resumo.precoAtual;
   const base = i.preco_ao_seguir;
   const dif = resumo.variacao;
   const noAlvo = i.preco_alvo != null && precoAtual != null && precoAtual <= i.preco_alvo;
-  const veredito = vereditoDoPreco(i.historico ?? [], precoAtual);
+  const [periodo, setPeriodo] = useState<PeriodoHistorico>("tudo");
+  const veredito = vereditoDoCartao(i, periodo);
   const pagamento =
     i.preco_pix != null && precoAtual != null && Math.abs(i.preco_pix - precoAtual) < 0.5
       ? `no Pix${i.parcelas ? ` · ou ${brl(i.parcelas.total ?? i.preco_cheio)} em ${i.parcelas.vezes}x${i.parcelas.semJuros ? " sem juros" : ""}` : ""}`
@@ -207,7 +210,12 @@ function Cartao({
           {veredito.texto}
         </p>
       )}
-      <GraficoHistoricoPreco pontos={i.historico ?? []} alvo={i.preco_alvo} />
+      <GraficoHistoricoPreco
+        pontos={i.historico ?? []}
+        alvo={i.preco_alvo}
+        periodo={periodo}
+        aoMudarPeriodo={setPeriodo}
+      />
       <p className="mt-1 text-[10px] text-secondary-ink">
         Conferido {haQuanto(resumo.conferidoEm) ?? "—"}
         {i.proxima_leitura ? ` · próxima conferência ${daquiA(i.proxima_leitura)}` : ""}

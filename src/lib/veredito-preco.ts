@@ -8,6 +8,35 @@ export type Veredito = { tipo: "menor" | "media" | "alto" | "inflado" | "sem-dad
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const DIA = 86400000;
 
+/* Períodos do histórico (M2, 09/12/2026): os mesmos botões do gráfico
+   (GraficoHistoricoPreco) e do selo "vale a pena". O gráfico e o veredito
+   têm de enxergar os mesmos pontos: o filtro vive aqui, uma só regra,
+   e o cartão passa os pontos filtrados ao veredito. */
+export const PERIODOS_HISTORICO = [
+  { id: "7", rotulo: "7 dias", dias: 7 },
+  { id: "30", rotulo: "30 dias", dias: 30 },
+  { id: "90", rotulo: "90 dias", dias: 90 },
+  { id: "tudo", rotulo: "Tudo", dias: null },
+] as const;
+export type PeriodoHistorico = (typeof PERIODOS_HISTORICO)[number]["id"];
+
+/** Pontos válidos (preço > 0, data legível), ordenados por data, só do
+    período selecionado. "tudo" devolve a série inteira. O corte é o mesmo
+    do gráfico (>= agora - dias): um ponto exatamente no limite entra. */
+export function filtrarPontosPorPeriodo(
+  pontos: PontoPreco[],
+  periodo: PeriodoHistorico,
+  agoraMs: number = Date.now(),
+): PontoPreco[] {
+  const todos = pontos
+    .filter((x) => x.p > 0 && !Number.isNaN(new Date(x.em).getTime()))
+    .sort((a, b) => new Date(a.em).getTime() - new Date(b.em).getTime());
+  const dias = PERIODOS_HISTORICO.find((p) => p.id === periodo)?.dias ?? null;
+  if (dias == null) return todos;
+  const corte = agoraMs - dias * DIA;
+  return todos.filter((x) => new Date(x.em).getTime() >= corte);
+}
+
 function mediana(v: number[]) {
   const s = [...v].sort((a, b) => a - b);
   const m = s.length >> 1;
@@ -16,7 +45,10 @@ function mediana(v: number[]) {
 
 /** null só sem o preço de agora; série curta demais (menos de 4 leituras
     ou 3 dias) vira o estado explícito "sem-dados" (09/12/2026): o selo diz
-    que não há dados para dizer se é bom momento, em vez de sumir. */
+    que não há dados para dizer se é bom momento, em vez de sumir.
+    Quem chama passa SÓ os pontos do período selecionado no gráfico (M2) e,
+    como agora, o último ponto dessa série (M1): mínimo, média e "últimos N
+    dias" são sempre da mesma base que o gráfico mostra. */
 export function vereditoDoPreco(pontos: PontoPreco[], agora: number | null): Veredito | null {
   if (agora == null || agora <= 0) return null;
   const lista = pontos
