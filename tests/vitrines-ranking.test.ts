@@ -9,6 +9,7 @@ describe("pontuarItemVitrine", () => {
         nota: 5,
         totalAvaliacoes: 50,
         economiaReais: 20,
+        preco: 100,
         freteGratis: true,
         origemEmAlta: "vendidos",
         lojaOficial: true,
@@ -29,7 +30,18 @@ describe("pontuarItemVitrine", () => {
     expect(t).toBeGreaterThan(c);
   });
 
-  test("economia só conta a partir de R$ 20", () => {
+  test("economia é relativa: R$ 20 em R$ 5.000 não pontua, em R$ 50 sim", () => {
+    expect(pontuarItemVitrine({ economiaReais: 20, preco: 5000 })).toBeCloseTo(0.15);
+    expect(pontuarItemVitrine({ economiaReais: 20, preco: 50 })).toBeCloseTo(0.3);
+  });
+
+  test("economia precisa de 5% do preço e de ao menos R$ 10", () => {
+    expect(pontuarItemVitrine({ economiaReais: 9, preco: 50 })).toBeCloseTo(0.15);
+    expect(pontuarItemVitrine({ economiaReais: 250, preco: 5000 })).toBeCloseTo(0.3);
+    expect(pontuarItemVitrine({ economiaReais: 249, preco: 5000 })).toBeCloseTo(0.15);
+  });
+
+  test("sem preço conhecido, vale a régua antiga de R$ 20", () => {
     expect(pontuarItemVitrine({ economiaReais: 19.99 })).toBeCloseTo(0.15);
     expect(pontuarItemVitrine({ economiaReais: 20 })).toBeCloseTo(0.3);
   });
