@@ -5,9 +5,20 @@ const serie = (...p: number[]) =>
   p.map((v, i) => ({ p: v, em: new Date(Date.UTC(2026, 9, 1 + i * 2)).toISOString() }));
 
 describe("veredito do histórico", () => {
-  test("série curta não opina", () => {
-    expect(vereditoDoPreco(serie(100, 90), 90)).toBeNull();
+  test("série curta não opina, mas diz que não há dados", () => {
+    const v = vereditoDoPreco(serie(100, 90), 90);
+    expect(v?.tipo).toBe("sem-dados");
+    expect(v?.texto).toContain("Sem histórico suficiente");
     expect(vereditoDoPreco(serie(100, 90, 95, 92), null)).toBeNull();
+  });
+  test("série com poucos dias não opina, mas diz que não há dados", () => {
+    const pontos = [100, 101, 99, 102].map((p, i) => ({
+      p,
+      em: new Date(Date.UTC(2026, 9, 1, i * 12)).toISOString(),
+    }));
+    const v = vereditoDoPreco(pontos, 102);
+    expect(v?.tipo).toBe("sem-dados");
+    expect(v?.texto).toContain("Sem histórico suficiente");
   });
   test("menor preço", () => {
     expect(vereditoDoPreco(serie(120, 115, 118, 100), 100)?.tipo).toBe("menor");
