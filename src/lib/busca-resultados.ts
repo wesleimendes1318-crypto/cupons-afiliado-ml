@@ -64,6 +64,8 @@ type Ordenavel = {
   nome: string;
   preco: number | null;
   freteGratis?: boolean | null;
+  /** Valor do frete em R$ quando conhecido (sem ele, só se sabe se é grátis). */
+  frete?: number | null;
   lojaOficial?: boolean;
   economia?: number | null;
   maisVendido?: number | null;
@@ -133,14 +135,32 @@ export const ordemInicial = (q: string): OrdemBusca =>
 
 /* RECOMENDADOS (Weslei, 02/11: "priorizando os mais baratos e qualidade e
    popularidade, mais caros no final"). Só com o que foi lido, nada
-   inventado: a posição de preço (0 = o mais barato da lista, 1 = o mais
-   caro) menos os bônus de nota (4,5 ou mais com 5+ avaliações), de quantas
-   pessoas avaliaram, da lista oficial de mais vendidos, de loja oficial e
-   de frete grátis confirmado. Nota abaixo de 4,5 (5+ avaliações) e sem
-   preço vão para o fim. A ordem vale dentro de cada lote de 20: o que já
-   está na tela não pula de lugar quando chega o "Carregar mais". */
+   inventado: a posição de CUSTO TOTAL (0 = o menor total da lista, 1 = o
+   maior; total é preço do produto + frete) menos os bônus de nota (4,5 ou
+   mais com 5+ avaliações), de quantas pessoas avaliaram, da lista oficial
+   de mais vendidos, de loja oficial e de frete grátis confirmado. Quando
+   o frete é pago mas o valor não foi lido, o total é estimado (só o preço)
+   e o cartão leva penalidade, perdendo posição para os de total
+   confirmado. Nota abaixo de 4,5 (5+ avaliações) e sem preço vão para o
+   fim. A ordem vale dentro de cada lote de 20: o que já está na tela não
+   pula de lugar quando chega o "Carregar mais". */
+/** Custo total do cartão: preço do produto + frete. Confirmado quando o
+    frete é grátis ou o valor do frete é conhecido; estimado quando o frete
+    é pago mas o valor não foi lido (o total usa só o preço do produto, e o
+    cartão perde posição para os de total confirmado). Sem preço, sem total. */
+export function custoTotalDoCartao(i: {
+  preco: number | null;
+  freteGratis?: boolean | null;
+  frete?: number | null;
+}): { total: number | null; confirmado: boolean } {
+  if (i.preco == null) return { total: null, confirmado: false };
+  if (i.freteGratis === true) return { total: i.preco, confirmado: true };
+  if (i.frete != null) return { total: i.preco + i.frete, confirmado: true };
+  return { total: i.preco, confirmado: false };
+}
+
 export function pontuacaoRecomendada(
-  posicaoPreco: number,
+  posicaoCustoTotal: number,
   dados: {
     nota?: number | null | undefined;
     avaliacoes?: number | null | undefined;
@@ -149,6 +169,8 @@ export function pontuacaoRecomendada(
     freteGratis?: boolean | null | undefined;
     economia?: number | null | undefined;
     preco?: number | null | undefined;
+    /** Total estimado (frete pago de valor desconhecido): perde posição. */
+    totalEstimado?: boolean | undefined;
   },
 ): number {
   let bonus = 0;
@@ -160,12 +182,14 @@ export function pontuacaoRecomendada(
   if (dados.maisVendido != null)
     bonus += dados.maisVendido <= 10 ? 0.15 : dados.maisVendido <= 20 ? 0.08 : 0.03;
   if (dados.lojaOficial) bonus += 0.05;
-  /* Frete grátis confirmado pesa mais: o custo final é produto + frete, e o
-     frete pago de valor desconhecido nunca passa na frente. */
+  /* Frete grátis confirmado: o custo final já é produto + frete, e o bônus
+     marca que o total foi confirmado. */
   if (dados.freteGratis === true) bonus += 0.1;
   /* Economia real contra as outras ofertas do mesmo produto (até 15%). */
   if (dados.economia && dados.preco) bonus += Math.min(0.15, dados.economia / dados.preco);
-  return posicaoPreco - bonus;
+  /* Total estimado nunca passa na frente de total confirmado na mesma
+     posição: a penalidade empurra o cartão para trás. */
+  return posicaoCustoTotal - bonus + (dados.totalEstimado ? 0.25 : 0);
 }
 
 export function ordenarRecomendados<T extends Ordenavel>(
@@ -176,24 +200,35 @@ export function ordenarRecomendados<T extends Ordenavel>(
   const saida: T[] = [];
   for (let i = 0; i < itens.length; i += lote) {
     const parte = itens.slice(i, i + lote);
-    const precos = parte
-      .flatMap((x) => (x.preco != null && !naoServe(x, rede) ? [x.preco] : []))
+    /* Posição pelo CUSTO TOTAL (09/12): preço + frete; sem o valor do frete
+       pago, o total é estimado com o preço e o cartão cai de grupo. */
+    const totais = parte
+      .flatMap((x) => {
+        const c = custoTotalDoCartao(x);
+        return c.total != null && !naoServe(x, rede) ? [c.total] : [];
+      })
       .sort((a, b) => a - b);
-    const posicao = (p: number) => {
-      if (precos.length <= 1) return 0;
-      const k = precos.findIndex((x) => x >= p);
-      return (k < 0 ? precos.length - 1 : k) / (precos.length - 1);
+    const posicao = (t: number) => {
+      if (totais.length <= 1) return 0;
+      const k = totais.findIndex((x) => x >= t);
+      return (k < 0 ? totais.length - 1 : k) / (totais.length - 1);
     };
     saida.push(
       ...parte
         .map((x, k) => {
           const a = x.avaliacao ? notas.get(x.avaliacao)?.avaliacoes : null;
           const ruim = a != null && a.total >= 5 && a.nota < 4.5;
-          const grupo = x.preco == null ? 3 : ruim ? 2 : naoServe(x, rede) ? 1 : 0;
+          const custo = custoTotalDoCartao(x);
+          /* Grupos: total confirmado na frente; total estimado (frete pago
+             de valor desconhecido) perde para todo total confirmado;
+             depois, voltagem que não serve, nota ruim e, por último, sem
+             preço. */
+          const grupo =
+            x.preco == null ? 4 : ruim ? 3 : naoServe(x, rede) ? 2 : !custo.confirmado ? 1 : 0;
           const valor =
             x.preco == null
               ? 0
-              : pontuacaoRecomendada(posicao(x.preco), {
+              : pontuacaoRecomendada(posicao(custo.total ?? x.preco), {
                   nota: a?.nota,
                   avaliacoes: a?.total,
                   maisVendido: x.maisVendido,
@@ -201,6 +236,7 @@ export function ordenarRecomendados<T extends Ordenavel>(
                   freteGratis: x.freteGratis,
                   economia: x.economia,
                   preco: x.preco,
+                  totalEstimado: !custo.confirmado,
                 });
           return { x, k, grupo, valor };
         })
