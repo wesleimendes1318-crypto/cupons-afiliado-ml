@@ -16,6 +16,7 @@ import { mudaCompleta } from "@/lib/ficha";
 import { qualidadeAceita, qualidadeDoParecido } from "@/lib/qualidade";
 import { perguntarAoLlm } from "@/lib/cheaper-inference";
 import { ehLinkDeAfiliado, soAfiliado } from "@/lib/afiliado";
+import { obterHojeBrasilia } from "@/lib/prazo-entrega";
 import { avaliacoesValidas, type Avaliacoes } from "@/lib/avaliacoes";
 import { seguraParaRecomendar } from "@/lib/recomendacao-segura";
 
@@ -36,6 +37,11 @@ export type Opcao = {
   freteGratis: boolean | null;
   /* Frete para o CEP do cliente, quando simulado (02/10). */
   custoFrete?: number | null;
+  /* Data limite da entrega (YYYY-MM-DD, a mais tardia da faixa da opção de
+     envio mais rápida) lida na análise (aplicarPrazo, 09/12/2026). Sem ela,
+     o prazo não desempata: nunca se afirma que uma opção chega antes sem a
+     data dos dois lados. */
+  prazoAte?: string | null;
   /* Envio internacional e tributos lidos (01/11): sem tributos, sem custo. */
   internacional?: boolean | null;
   tributosEstimados?: number | null;
@@ -90,6 +96,7 @@ function opcaoDoColado(
     preco,
     freteGratis: (a["freteGratis"] as boolean | null) ?? null,
     custoFrete: num(a["custoFrete"]),
+    prazoAte: txt(a["prazoAte"]),
     internacional: (a["internacional"] as boolean | null) ?? null,
     tributosEstimados: num(a["tributosEstimados"]),
     lojaOficial: a["lojaOficial"] === true,
@@ -151,6 +158,7 @@ export function opcoesDaAnalise(a: Bruto, linkColado: string | null): Opcao[] {
       preco: p,
       freteGratis: (o["freteGratis"] as boolean | null) ?? null,
       custoFrete: num(o["custoFrete"]),
+      prazoAte: txt(o["prazoAte"]),
       internacional: (o["internacional"] as boolean | null) ?? null,
       tributosEstimados: num(o["tributosEstimados"]),
       lojaOficial: o["lojaOficial"] === true,
@@ -188,6 +196,7 @@ export function opcoesDaAnalise(a: Bruto, linkColado: string | null): Opcao[] {
       preco: num(p["preco"]) as number,
       freteGratis: (p["freteGratis"] as boolean | null) ?? null,
       custoFrete: num(p["custoFrete"]),
+      prazoAte: txt(p["prazoAte"]),
       internacional: (p["internacional"] as boolean | null) ?? null,
       tributosEstimados: num(p["tributosEstimados"]),
       lojaOficial: p["lojaOficial"] === true || p["daBuscaOficial"] === true,
@@ -228,12 +237,121 @@ export function totalDaOpcao(o: Opcao): number | null {
   });
 }
 
+const MARGEM_DESEMPATE = 0.5;
+
+/** Dias entre duas datas YYYY-MM-DD (b - a); null sem as duas datas válidas. */
+function diasEntre(a: string | null | undefined, b: string | null | undefined): number | null {
+  if (!a || !b) return null;
+  const ta = new Date(`${a}T00:00:00Z`).getTime();
+  const tb = new Date(`${b}T00:00:00Z`).getTime();
+  if (!Number.isFinite(ta) || !Number.isFinite(tb)) return null;
+  return Math.round((tb - ta) / 86400000);
+}
+
+/** Ordem do veredito (09/12/2026): custo total primeiro (margem R$ 0,50);
+    dentro da margem, chega antes; sem o prazo conhecido dos dois lados, o
+    prazo não desempata e vale a loja oficial. */
+function compararPeloVeredito(x: Opcao, y: Opcao): number {
+  const tx = totalDaOpcao(x) ?? x.preco;
+  const ty = totalDaOpcao(y) ?? y.preco;
+  const d = tx - ty;
+  if (Math.abs(d) >= MARGEM_DESEMPATE) return d;
+  const px = x.prazoAte ?? null;
+  const py = y.prazoAte ?? null;
+  if (px && py && px !== py) return px < py ? -1 : 1;
+  return Number(y.lojaOficial) - Number(x.lojaOficial);
+}
+
+/** O "mesmo" tira a melhor opção do anúncio de referência quando é R$ 0,50+
+    mais barato no total ou, empatado no total, chega antes (só com o prazo
+    dos dois lados conhecido). Sem prazo dos dois lados, a referência fica. */
+function mesmoVenceReferencia(m: Opcao, ref: Opcao | null): boolean {
+  if (!ref) return true;
+  const tm = totalDaOpcao(m) ?? m.preco;
+  const tr = totalDaOpcao(ref) ?? ref.preco;
+  const d = tr - tm;
+  if (d >= MARGEM_DESEMPATE) return true;
+  if (d <= -MARGEM_DESEMPATE) return false;
+  const pm = m.prazoAte ?? null;
+  const pr = ref.prazoAte ?? null;
+  return Boolean(pm && pr && pm < pr);
+}
+
+/** Frase calculada da melhor opção, sempre com os mesmos números da decisão:
+    diferença no total contra a segunda opção, frete e prazo. Sem modelo. */
+function fraseDoMotivo(v: Opcao, s: Opcao | null, hoje: string): string {
+  const tv = totalDaOpcao(v) ?? v.preco;
+  const partes: string[] = [];
+  let citouOficial = false;
+  if (s) {
+    const ts = totalDaOpcao(s) ?? s.preco;
+    const dif = Math.round((ts - tv) * 100) / 100;
+    if (dif >= MARGEM_DESEMPATE) {
+      partes.push(`${moeda(dif)} mais barato no total que a segunda opção`);
+    } else if (dif <= -MARGEM_DESEMPATE) {
+      partes.push(`${moeda(-dif)} a mais no total que a segunda opção`);
+      const vant = (v.vantagem ?? "").trim();
+      if (vant) partes.push(`mas ${vant.slice(0, 100)}`);
+    } else {
+      /* diasEntre(v, s) > 0 = a vencedora chega antes que a segunda. */
+      const antes = diasEntre(v.prazoAte ?? null, s.prazoAte ?? null);
+      if (antes != null && antes > 0) {
+        partes.push(
+          `mesmo total que a segunda opção, mas chega ${antes === 1 ? "1 dia" : `${antes} dias`} antes`,
+        );
+      } else if (v.lojaOficial && !s.lojaOficial) {
+        partes.push("mesmo total que a segunda opção, escolhido por ser loja oficial");
+        citouOficial = true;
+      } else {
+        partes.push("mesmo total que a segunda opção");
+      }
+    }
+  } else {
+    partes.push(`melhor total entre as opções comparadas: ${moeda(tv)}`);
+  }
+  if (v.freteGratis === true) partes.push("com frete grátis");
+  else if (v.freteGratis === false && v.custoFrete != null)
+    partes.push(`com frete de ${moeda(v.custoFrete)}`);
+  const dias = diasEntre(hoje, v.prazoAte ?? null);
+  if (dias != null && dias >= 0)
+    partes.push(dias === 0 ? "entrega hoje" : `entrega em ${dias === 1 ? "1 dia" : `${dias} dias`}`);
+  if (v.lojaOficial && !citouOficial) partes.push("vendido pela loja oficial");
+  const frase = partes.join(", ") + ".";
+  return frase.charAt(0).toUpperCase() + frase.slice(1);
+}
+
+/** Motivo da derrota da segunda opção, com os mesmos números da decisão. */
+function fraseDaDerrota(v: Opcao, s: Opcao): string {
+  const tv = totalDaOpcao(v) ?? v.preco;
+  const ts = totalDaOpcao(s) ?? s.preco;
+  const dif = Math.round((ts - tv) * 100) / 100;
+  /* diasEntre(v, s) > 0 = a segunda chega depois que a vencedora. */
+  const atraso = diasEntre(v.prazoAte ?? null, s.prazoAte ?? null);
+  const diasAtraso =
+    atraso != null && atraso > 0 ? (atraso === 1 ? "1 dia" : `${atraso} dias`) : null;
+  if (dif >= MARGEM_DESEMPATE) {
+    const difPreco = Math.round((s.preco - v.preco) * 100) / 100;
+    if (Math.abs(difPreco) < MARGEM_DESEMPATE && !v.internacional && !s.internacional)
+      return `Perdeu por ${moeda(dif)} de frete${diasAtraso ? ` e chega ${diasAtraso} depois` : ""}.`;
+    return `Perdeu por ${moeda(dif)} no total${diasAtraso ? ` e chega ${diasAtraso} depois` : ""}.`;
+  }
+  if (dif <= -MARGEM_DESEMPATE)
+    return `Custa ${moeda(-dif)} a menos no total, mas perde no custo-benefício para a melhor opção${diasAtraso ? ` e chega ${diasAtraso} depois` : ""}.`;
+  if (diasAtraso) return `Empatou no total, mas chega ${diasAtraso} depois.`;
+  if (v.lojaOficial && !s.lojaOficial)
+    return "Empatou no total e no prazo, mas não é loja oficial.";
+  return "Empatou no total com a melhor opção.";
+}
+
 export function decisaoDaTela(
   opcoes: Opcao[],
   enviado: Opcao | null = null,
   /* Custo de cada oferta do mesmo produto (custosDoMesmoProduto da análise);
      sem ele, o das opções. Base da régua de recomendação segura. */
   precos: number[] | null = null,
+  /* Dia de hoje (YYYY-MM-DD, Brasília) para a frase de entrega; sem ele, o
+     dia de hoje. Só serve ao texto do motivo, nunca à escolha. */
+  hoje: string | null = null,
 ) {
   const colado = opcoes.find((o) => o.tipo === "colado") ?? null;
   const precosMesmo =
@@ -244,25 +362,20 @@ export function decisaoDaTela(
   /* Anúncio enviado sem link (enviadoSemLink): entra só como referência de
      preço; vencendo, melhorMesmo fica null e a compra é pelo site. */
   const ref = colado ?? enviado;
-  /* Colado com frete pago e valor desconhecido: compara pelo preço. */
-  const totalColado = ref ? (totalDaOpcao(ref) ?? ref.preco) : null;
-  /* Mesmo produto mais barato que o colado (>= R$ 0,50), sem frete pago; em
-     empate de preço, a loja oficial. Nenhum: o próprio colado. */
+  /* Mesmo produto que vence a referência: R$ 0,50+ mais barato no total ou,
+     empatado no total, chegando antes; com o veto de confiança. Nenhum: o
+     próprio colado. */
   const mesmo = opcoes
     .filter(
       (o) =>
         o.tipo === "mesmo" &&
         totalDaOpcao(o) != null &&
-        (totalColado == null || (totalDaOpcao(o) as number) <= totalColado - 0.5) &&
         /* Segurança de quem compra (Weslei, 18/10): mesma régua da tela. */
         seguraParaRecomendar({ ...o, preco: totalDaOpcao(o) }, precosMesmo),
     )
-    .sort((x, y) => {
-      const d = (totalDaOpcao(x) ?? 0) - (totalDaOpcao(y) ?? 0);
-      return Math.abs(d) >= 0.5 ? d : Number(y.lojaOficial) - Number(x.lojaOficial);
-    });
+    .sort(compararPeloVeredito);
   const melhorMesmo =
-    mesmo[0] ??
+    mesmo.find((m) => mesmoVenceReferencia(m, ref)) ??
     colado ??
     (enviado
       ? null
@@ -292,7 +405,39 @@ export function decisaoDaTela(
               ),
           )
           .sort((x, y) => nota(y) - nota(x) || x.preco - y.preco)[0] ?? null);
-  return { colado, melhorMesmo, alternativa };
+  /* Melhor opção (a que a tela coroa) e a segunda opção, com a frase do
+     motivo e o motivo da derrota, calculados dos mesmos números. */
+  const vencedora = alternativa ?? melhorMesmo ?? opcoes[0] ?? null;
+  const segundaOpcao: Opcao | null =
+    vencedora == null
+      ? null
+      : alternativa
+        ? (melhorMesmo ?? enviado ?? null)
+        : [
+            ...(colado && colado !== vencedora ? [colado] : []),
+            ...(enviado && enviado !== vencedora ? [enviado] : []),
+            ...mesmo.filter((m) => m !== vencedora),
+          ].sort(compararPeloVeredito)[0] ?? null;
+  const diaHoje = hoje ?? obterHojeBrasilia();
+  const motivo = vencedora ? fraseDoMotivo(vencedora, segundaOpcao, diaHoje) : null;
+  const motivoSegunda =
+    vencedora && segundaOpcao ? fraseDaDerrota(vencedora, segundaOpcao) : null;
+  /* Quantos dias antes a segunda opção chega (só com o prazo dos dois
+     lados): para a tela mostrar "chega em X dias a mais" na vencedora. */
+  const atrasoSegunda =
+    vencedora && segundaOpcao
+      ? diasEntre(segundaOpcao.prazoAte ?? null, vencedora.prazoAte ?? null)
+      : null;
+  const segundaChegaDiasAntes = atrasoSegunda != null && atrasoSegunda > 0 ? atrasoSegunda : null;
+  return {
+    colado,
+    melhorMesmo,
+    alternativa,
+    motivo,
+    segundaOpcao,
+    motivoSegunda,
+    segundaChegaDiasAntes,
+  };
 }
 
 /** Escolha calculada (e a que vale na tela): a Melhor alternativa quando há

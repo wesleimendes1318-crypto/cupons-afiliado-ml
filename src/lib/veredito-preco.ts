@@ -3,7 +3,7 @@
    afirma o que a série mostra (nada de "cai em tal dia da semana"). */
 
 export type PontoPreco = { p: number; em: string };
-export type Veredito = { tipo: "menor" | "media" | "alto" | "inflado"; texto: string };
+export type Veredito = { tipo: "menor" | "media" | "alto" | "inflado" | "sem-dados"; texto: string };
 
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const DIA = 86400000;
@@ -14,17 +14,27 @@ function mediana(v: number[]) {
   return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
 }
 
-/** null quando a série é curta demais (menos de 4 leituras ou 3 dias). */
+/** null só sem o preço de agora; série curta demais (menos de 4 leituras
+    ou 3 dias) vira o estado explícito "sem-dados" (09/12/2026): o selo diz
+    que não há dados para dizer se é bom momento, em vez de sumir. */
 export function vereditoDoPreco(pontos: PontoPreco[], agora: number | null): Veredito | null {
   if (agora == null || agora <= 0) return null;
   const lista = pontos
     .filter((x) => x.p > 0 && !Number.isNaN(new Date(x.em).getTime()))
     .sort((a, b) => new Date(a.em).getTime() - new Date(b.em).getTime());
-  if (lista.length < 4) return null;
+  if (lista.length < 4)
+    return {
+      tipo: "sem-dados",
+      texto: "Sem histórico suficiente para dizer se é bom momento para comprar.",
+    };
   const t0 = new Date(lista[0]!.em).getTime();
   const t1 = new Date(lista[lista.length - 1]!.em).getTime();
   const dias = Math.round((t1 - t0) / DIA);
-  if (dias < 3) return null;
+  if (dias < 3)
+    return {
+      tipo: "sem-dados",
+      texto: "Sem histórico suficiente para dizer se é bom momento para comprar.",
+    };
   const precos = lista.map((x) => x.p);
   const min = Math.min(...precos);
   const max = Math.max(...precos);
