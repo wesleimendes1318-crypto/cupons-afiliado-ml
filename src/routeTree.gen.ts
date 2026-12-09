@@ -53,6 +53,7 @@ import { Route as ApiPublicCompararRouteImport } from './routes/api/public/compa
 import { Route as ApiPublicCompararAgoraRouteImport } from './routes/api/public/comparar-agora'
 import { Route as ApiPublicConferirProdutoRouteImport } from './routes/api/public/conferir-produto'
 import { Route as ApiPublicCronGarimpoRouteImport } from './routes/api/public/cron-garimpo'
+import { Route as ApiPublicCronGarimpoProativoRouteImport } from './routes/api/public/cron-garimpo-proativo'
 import { Route as ApiPublicEnviarCodigoRouteImport } from './routes/api/public/enviar-codigo'
 import { Route as ApiPublicEnvioInternacionalRouteImport } from './routes/api/public/envio-internacional'
 import { Route as ApiPublicFotosRouteImport } from './routes/api/public/fotos'
@@ -302,6 +303,12 @@ const ApiPublicCronGarimpoRoute = ApiPublicCronGarimpoRouteImport.update({
   path: '/api/public/cron-garimpo',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicCronGarimpoProativoRoute =
+  ApiPublicCronGarimpoProativoRouteImport.update({
+    id: '/api/public/cron-garimpo-proativo',
+    path: '/api/public/cron-garimpo-proativo',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicEnviarCodigoRoute = ApiPublicEnviarCodigoRouteImport.update({
   id: '/api/public/enviar-codigo',
   path: '/api/public/enviar-codigo',
@@ -464,6 +471,7 @@ export interface FileRoutesByFullPath {
   '/api/public/comparar-agora': typeof ApiPublicCompararAgoraRoute
   '/api/public/conferir-produto': typeof ApiPublicConferirProdutoRoute
   '/api/public/cron-garimpo': typeof ApiPublicCronGarimpoRoute
+  '/api/public/cron-garimpo-proativo': typeof ApiPublicCronGarimpoProativoRoute
   '/api/public/enviar-codigo': typeof ApiPublicEnviarCodigoRoute
   '/api/public/envio-internacional': typeof ApiPublicEnvioInternacionalRoute
   '/api/public/fotos': typeof ApiPublicFotosRoute
@@ -532,6 +540,7 @@ export interface FileRoutesByTo {
   '/api/public/comparar-agora': typeof ApiPublicCompararAgoraRoute
   '/api/public/conferir-produto': typeof ApiPublicConferirProdutoRoute
   '/api/public/cron-garimpo': typeof ApiPublicCronGarimpoRoute
+  '/api/public/cron-garimpo-proativo': typeof ApiPublicCronGarimpoProativoRoute
   '/api/public/enviar-codigo': typeof ApiPublicEnviarCodigoRoute
   '/api/public/envio-internacional': typeof ApiPublicEnvioInternacionalRoute
   '/api/public/fotos': typeof ApiPublicFotosRoute
@@ -601,6 +610,7 @@ export interface FileRoutesById {
   '/api/public/comparar-agora': typeof ApiPublicCompararAgoraRoute
   '/api/public/conferir-produto': typeof ApiPublicConferirProdutoRoute
   '/api/public/cron-garimpo': typeof ApiPublicCronGarimpoRoute
+  '/api/public/cron-garimpo-proativo': typeof ApiPublicCronGarimpoProativoRoute
   '/api/public/enviar-codigo': typeof ApiPublicEnviarCodigoRoute
   '/api/public/envio-internacional': typeof ApiPublicEnvioInternacionalRoute
   '/api/public/fotos': typeof ApiPublicFotosRoute
@@ -671,6 +681,7 @@ export interface FileRouteTypes {
     | '/api/public/comparar-agora'
     | '/api/public/conferir-produto'
     | '/api/public/cron-garimpo'
+    | '/api/public/cron-garimpo-proativo'
     | '/api/public/enviar-codigo'
     | '/api/public/envio-internacional'
     | '/api/public/fotos'
@@ -739,6 +750,7 @@ export interface FileRouteTypes {
     | '/api/public/comparar-agora'
     | '/api/public/conferir-produto'
     | '/api/public/cron-garimpo'
+    | '/api/public/cron-garimpo-proativo'
     | '/api/public/enviar-codigo'
     | '/api/public/envio-internacional'
     | '/api/public/fotos'
@@ -807,6 +819,7 @@ export interface FileRouteTypes {
     | '/api/public/comparar-agora'
     | '/api/public/conferir-produto'
     | '/api/public/cron-garimpo'
+    | '/api/public/cron-garimpo-proativo'
     | '/api/public/enviar-codigo'
     | '/api/public/envio-internacional'
     | '/api/public/fotos'
@@ -876,6 +889,7 @@ export interface RootRouteChildren {
   ApiPublicCompararAgoraRoute: typeof ApiPublicCompararAgoraRoute
   ApiPublicConferirProdutoRoute: typeof ApiPublicConferirProdutoRoute
   ApiPublicCronGarimpoRoute: typeof ApiPublicCronGarimpoRoute
+  ApiPublicCronGarimpoProativoRoute: typeof ApiPublicCronGarimpoProativoRoute
   ApiPublicEnviarCodigoRoute: typeof ApiPublicEnviarCodigoRoute
   ApiPublicEnvioInternacionalRoute: typeof ApiPublicEnvioInternacionalRoute
   ApiPublicFotosRoute: typeof ApiPublicFotosRoute
@@ -1210,6 +1224,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicCronGarimpoRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/cron-garimpo-proativo': {
+      id: '/api/public/cron-garimpo-proativo'
+      path: '/api/public/cron-garimpo-proativo'
+      fullPath: '/api/public/cron-garimpo-proativo'
+      preLoaderRoute: typeof ApiPublicCronGarimpoProativoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/enviar-codigo': {
       id: '/api/public/enviar-codigo'
       path: '/api/public/enviar-codigo'
@@ -1413,6 +1434,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicCompararAgoraRoute: ApiPublicCompararAgoraRoute,
   ApiPublicConferirProdutoRoute: ApiPublicConferirProdutoRoute,
   ApiPublicCronGarimpoRoute: ApiPublicCronGarimpoRoute,
+  ApiPublicCronGarimpoProativoRoute: ApiPublicCronGarimpoProativoRoute,
   ApiPublicEnviarCodigoRoute: ApiPublicEnviarCodigoRoute,
   ApiPublicEnvioInternacionalRoute: ApiPublicEnvioInternacionalRoute,
   ApiPublicFotosRoute: ApiPublicFotosRoute,

@@ -11,7 +11,8 @@
      outro player (11/10: o Mercado Livre aparecia como "Menor preço achado
      na busca" custando mais que a Shopee);
    - a busca do Mercado Livre não é conferida pela foto: nunca vira "mesmo
-     produto" nem "economize";
+     produto" nem "economize" — salvo a oferta re-comparada do garimpo
+     proativo (09/12/2026), que vem da comparação guardada e conferida;
    - valor em reais nunca junto de "frete" sem dizer o que é: o total vem
      sempre detalhado — "R$ X no total (produto R$ Y, frete R$ Z)" ou
      "(produto R$ Y, frete grátis)"; sem frete confirmado, "frete a confirmar".
@@ -204,7 +205,12 @@ export type Veredito =
 
 /** O veredito em uma frase. `referencia` = preço do link colado. */
 export function vereditoDoGarimpo(referencia: number | null, estados: EstadoPlayer[]): Veredito {
-  const garimpos = estados.filter((e) => e.player !== "mercadolivre");
+  /* O Mercado Livre só entra no veredito com o mesmo produto conferido
+     (garimpo proativo, 09/12/2026): a busca do catálogo, não conferida
+     pela foto, continua fora (relacao "busca", conferiu false). */
+  const garimpos = estados.filter(
+    (e) => e.player !== "mercadolivre" || (e.melhor?.relacao === "mesmo" && e.conferiu),
+  );
   const abertos = garimpos.filter((e) => e.status !== "nao_consultado");
   const carregando = abertos.some((e) => e.status === "carregando");
   const prontos = abertos.filter((e) => e.status === "pronto");
