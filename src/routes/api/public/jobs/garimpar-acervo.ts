@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { cabeNaFaixa } from "@/lib/amigo-secreto-busca";
 import { guardarNoAcervo } from "@/lib/acervo";
+import { garimpoAlternativo } from "@/lib/garimpo-alternativo";
 import { buscaGuiada } from "@/lib/busca-guiada";
 import { chamadaAutorizada, operacaoPausada } from "@/lib/segredo-cron";
 
@@ -75,11 +76,35 @@ export const Route = createFileRoute("/api/public/jobs/garimpar-acervo")({
           const bons = r.resultados.filter((x) => cabeNaFaixa(x, min, max, data.frete_a_calcular));
           await guardarNoAcervo(db, data.termo, bons);
           guardados = bons.length;
+          /* 09/12 (alternativa): the search came back empty — the offers
+             read is 403 and the catalog search may be too. The leg below
+             restocks from the best-seller index + the live catalog read,
+             without the blocked endpoints. */
+          if (!guardados) {
+            const alt = await garimpoAlternativo(db, data.termo, {
+              precoMin: min,
+              precoMax: max,
+              freteACalcular: data.frete_a_calcular,
+            });
+            guardados = alt.guardados;
+          }
           proximo = r.proximo ?? null;
           /* Page 0 (daily re-open) finds today's brands: they feed the next pages. */
           if (data.pagina === 0 && r.variantes?.length) variantes = r.variantes.slice(0, 8);
         } catch {
           proximo = data.cursor; // try the same page next time
+          /* The guided search itself failed: the alternative leg still
+             tries to restock this term from the index + catalog read. */
+          try {
+            const alt = await garimpoAlternativo(db, data.termo, {
+              precoMin: min,
+              precoMax: max,
+              freteACalcular: data.frete_a_calcular,
+            });
+            guardados = alt.guardados;
+          } catch {
+            /* stock stays as it is; the next tick retries the term */
+          }
         }
         await db
           .from("acervo_garimpo")

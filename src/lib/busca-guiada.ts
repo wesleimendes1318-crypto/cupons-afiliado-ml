@@ -290,12 +290,24 @@ export function intencaoDoModelo(j: JsonDoModelo | null, q: string): Interpretac
   };
 }
 
-type ProdutoDoCatalogo = {
+export type ProdutoDoCatalogo = {
   id?: string;
   name?: string;
   domain_id?: string;
   pictures?: Array<{ url?: string }>;
   attributes?: Array<{ id?: string; value_name?: string | null }>;
+  /** Buy-box winner, when the catalog read brings it (09/12, alternativa):
+      the price and the listing the buy button opens, straight from the
+      official catalog read — no /items needed. Null on products with
+      variants (pickers), which have no single winner. */
+  buy_box_winner?: {
+    price?: number;
+    item_id?: string;
+    currency_id?: string;
+    seller_id?: number | string;
+    shipping?: { free_shipping?: boolean };
+  } | null;
+  shipping?: { free_shipping?: boolean } | null;
 };
 
 type OfertasDoProduto = {
@@ -338,6 +350,54 @@ function ofertasDoProduto(id: string): Promise<OfertasDoProduto> {
       if (++recusasSeguidas >= 3) itensBloqueadosAte = Date.now() + 10 * 60_000;
     },
   );
+  return p;
+}
+
+/* ALTERNATIVA (09/12): the official catalog read answers 200 while
+   /items stays 403 (app policy), and the product carries its buy-box
+   winner: price + winning listing. The card uses that price — the price of
+   the listing the button opens — so the search keeps showing priced cards
+   without the blocked read. Never invented: without a winner (variants)
+   or without a price, there is no card here, only the priceless fallback. */
+export function ofertaDoBuyBox(p: ProdutoDoCatalogo): ResultadoBusca | null {
+  const id = String(p.id ?? "").toUpperCase();
+  const bb = p.buy_box_winner;
+  const preco = num(bb?.price);
+  const item = bb?.item_id;
+  if (!id || !item || !/^MLB\d+$/.test(item) || !(preco && preco > 0)) return null;
+  const foto = p.pictures?.[0]?.url ?? null;
+  const nome = String(p.name ?? "").slice(0, 120);
+  const frete =
+    typeof bb?.shipping?.free_shipping === "boolean"
+      ? bb.shipping.free_shipping
+      : typeof p.shipping?.free_shipping === "boolean"
+        ? p.shipping.free_shipping
+        : null;
+  return {
+    produto: id,
+    item,
+    nome,
+    imagem: foto ? foto.replace(/^http:/, "https:") : null,
+    preco,
+    url: `https://www.mercadolivre.com.br/p/${id}?pdp_filters=item_id%3A${item}`,
+    freteGratis: frete,
+    lojaOficial: false,
+    economia: null,
+    voltagem: voltagemDosAtributos(p.attributes) ?? voltagemDoTexto(nome),
+  };
+}
+
+/* One catalog read per product, short memo (same window as the offers read):
+   the search payload may already carry the winner; when it does not, this
+   is the single read that fetches it. A failure is null, never a throw. */
+const FICHAS = new Map<string, { em: number; p: Promise<ProdutoDoCatalogo | null> }>();
+function fichaDoCatalogo(id: string): Promise<ProdutoDoCatalogo | null> {
+  const agora = Date.now();
+  const m = FICHAS.get(id);
+  if (m && agora - m.em < OFERTAS_MS) return m.p;
+  if (FICHAS.size >= 3000) FICHAS.delete(FICHAS.keys().next().value!);
+  const p = mlGet<ProdutoDoCatalogo>(`/products/${id}`).catch(() => null);
+  FICHAS.set(id, { em: agora, p });
   return p;
 }
 
@@ -392,7 +452,23 @@ async function comOferta(
        It now enters without a price, only "Comparar preço" (no buy button with
        item ""), and the comparison finds the store and the affiliate link. */
     const bloqueado = e instanceof ErroApiMl && [401, 403, 429].includes(e.status);
-    if (bloqueado || (opcoes.aceitarSemOferta && e instanceof ErroApiMl && e.status === 404))
+    if (bloqueado || (opcoes.aceitarSemOferta && e instanceof ErroApiMl && e.status === 404)) {
+      /* 09/12 (alternativa): the offers read is refused, but the catalog
+         read answers. The winner the search already brought costs nothing;
+         otherwise one ficha read. Same range and floor rules as the
+         official list, so a winner outside the budget still drops out. */
+      if (bloqueado) {
+        const doCatalogo =
+          ofertaDoBuyBox(p) ??
+          (await fichaDoCatalogo(id).then((f) => (f ? ofertaDoBuyBox({ ...f, id }) : null)));
+        if (doCatalogo) {
+          const preco = doCatalogo.preco;
+          if (opcoes.precoMax && preco && preco > opcoes.precoMax * 1.05) return null;
+          if (opcoes.precoMin && preco && preco < opcoes.precoMin * 0.95) return null;
+          if (opcoes.pisoPreco && preco && preco < opcoes.pisoPreco) return null;
+          return doCatalogo;
+        }
+      }
       return {
         produto: id,
         item: "",
@@ -402,12 +478,13 @@ async function comOferta(
         url: `https://www.mercadolivre.com.br/p/${id}`,
         voltagem: voltagemDosAtributos(p.attributes) ?? voltagemDoTexto(nome),
       };
+    }
     return null;
   }
 }
 
 /** Roda fn em até n itens ao mesmo tempo; devolve na ordem (falha = null). */
-async function emParalelo<T, R>(itens: T[], n: number, fn: (x: T) => Promise<R | null>) {
+export async function emParalelo<T, R>(itens: T[], n: number, fn: (x: T) => Promise<R | null>) {
   const saida: Array<R | null> = new Array(itens.length).fill(null);
   let proximo = 0;
   await Promise.all(
