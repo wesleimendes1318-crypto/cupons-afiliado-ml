@@ -1,7 +1,48 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mock } from "bun:test";
 
 import { compararAgora } from "../src/lib/comparar-agora";
+
+/* B4-servidor (09/12): o link guardado (link_do_anuncio) só volta com o dono
+   provado. O banco é falso: sinc_config traz o código dele, e o
+   link_do_anuncio varia por teste. */
+let LINK_DO_ANUNCIO: string | null = null;
+const consulta = (tabela: string) => {
+  const q: Record<string, unknown> = {};
+  for (const m of [
+    "select",
+    "gte",
+    "lte",
+    "not",
+    "in",
+    "or",
+    "order",
+    "ilike",
+    "limit",
+    "eq",
+    "contains",
+    "like",
+  ])
+    q[m] = () => q;
+  q.maybeSingle = async () => ({ data: null });
+  q.single = async () => ({ data: null });
+  q.then = (ok: (v: unknown) => void) =>
+    ok({
+      data:
+        tabela === "sinc_config"
+          ? [{ chave: "afiliado_meli_la_codigos", valor: "2sfJJDp" }]
+          : [],
+    });
+  return q;
+};
+mock.module("@/integrations/supabase/client.server", () => ({
+  supabaseAdmin: {
+    from: consulta,
+    rpc: async (nome: string) =>
+      nome === "link_do_anuncio" ? { data: LINK_DO_ANUNCIO } : { data: null },
+  },
+}));
 
 /* Comparação pelo servidor sem a extensão (19/10): a lista oficial da ficha,
    com respostas da API no formato real (/products/{id} e /items). */
@@ -178,6 +219,38 @@ test("anúncio do link fora da lista: não afirma preço, busca pelo nome", asyn
     ),
   );
   assert.deepEqual(r, { ok: false, termo: FICHA.name, perfil: false });
+});
+
+test("link guardado de terceiro não volta como compra (B4-servidor)", async () => {
+  LINK_DO_ANUNCIO = "https://meli.la/AbC123";
+  try {
+    const r = await comApiFalsa(() =>
+      compararAgora("https://www.mercadolivre.com.br/ar-condicionado-lg/p/MLB27727511"),
+    );
+    assert.equal(r.ok, true);
+    if (!r.ok) return;
+    assert.equal(r.link, null);
+    const a = r.analise as { referencias: { link: string | null }[] };
+    assert.ok(a.referencias.every((x) => x.link === null));
+  } finally {
+    LINK_DO_ANUNCIO = null;
+  }
+});
+
+test("link guardado dele volta como compra (B4-servidor)", async () => {
+  LINK_DO_ANUNCIO = "https://meli.la/2sfJJDp";
+  try {
+    const r = await comApiFalsa(() =>
+      compararAgora("https://www.mercadolivre.com.br/ar-condicionado-lg/p/MLB27727511"),
+    );
+    assert.equal(r.ok, true);
+    if (!r.ok) return;
+    assert.equal(r.link, "https://meli.la/2sfJJDp");
+    const a = r.analise as { referencias: { link: string | null }[] };
+    assert.equal(a.referencias[0]!.link, "https://meli.la/2sfJJDp");
+  } finally {
+    LINK_DO_ANUNCIO = null;
+  }
 });
 
 test("link sem ficha de catálogo: devolve o nome do endereço para a busca", async () => {

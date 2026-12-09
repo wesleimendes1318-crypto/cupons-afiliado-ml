@@ -2,6 +2,11 @@ import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 
 import { ajudarAEscolher, opcoesDaAnalise } from "@/lib/ajudar-escolher";
+import {
+  analiseSoComAfiliadoVerificada,
+  carregarCodigosAfiliado,
+  soAfiliadoVerificado,
+} from "@/lib/afiliado";
 import { chaveCheaperInference } from "@/lib/cheaper-inference";
 import { facebookConfigurado } from "@/lib/facebook";
 import { chaveGpt } from "@/lib/gpt";
@@ -45,7 +50,7 @@ export const Route = createFileRoute("/api/public/ajudar-escolher")({
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const { data: p } = await supabaseAdmin
           .from("pedidos_link")
-          .select("id,status,link,analise")
+          .select("id,status,link,analise,url_alvo")
           .eq("id", entrada.pedido)
           .maybeSingle();
         if (!p || p.status !== "pronto" || !p.analise)
@@ -53,8 +58,10 @@ export const Route = createFileRoute("/api/public/ajudar-escolher")({
 
         const analise = p.analise as Record<string, unknown>;
         /* Versão = tamanho da análise + versão da regra (02/10: a escolha passou
-           a seguir a tela; respostas guardadas antes não valem). */
-        const versao = JSON.stringify(analise).length * 10 + 2;
+           a seguir a tela; respostas guardadas antes não valem. 09/12,
+           B4-servidor, versão 3: a escolha passa pela prova de dono, e as
+           respostas guardadas com a trava por formato não valem). */
+        const versao = JSON.stringify(analise).length * 10 + 3;
         /* Tabela nova (fora dos tipos gerados): acesso sem tipo. */
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const db = supabaseAdmin as any;
@@ -66,7 +73,13 @@ export const Route = createFileRoute("/api/public/ajudar-escolher")({
         if (guardada.data && guardada.data.versao === versao)
           return json(request, guardada.data.resposta as Record<string, unknown>);
 
-        const opcoes = opcoesDaAnalise(analise, p.link ?? null);
+        /* B4-servidor (09/12): a análise guardada e o link do pedido passam
+           pela prova de dono antes de virar opção: só o link do Weslei sai
+           como escolha (o pré-filtro por formato não prova o dono). */
+        const codigos = await carregarCodigosAfiliado();
+        const limpa = await analiseSoComAfiliadoVerificada(analise, p.url_alvo ?? null, codigos);
+        const link = await soAfiliadoVerificado(p.link, { codigos });
+        const opcoes = opcoesDaAnalise(limpa ?? {}, link);
         const ajuda = await ajudarAEscolher(opcoes);
         if (!ajuda) return json(request, { erro: "Sem opções com link para comparar." }, 404);
         const resposta = {

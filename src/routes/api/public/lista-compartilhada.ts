@@ -1,14 +1,23 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 
-import { lerLista } from "@/lib/lista-desejos";
+import {
+  carregarCodigosAfiliado,
+  ehLinkDeCompraVerificado,
+  type BuscarEncurtado,
+  type CodigosAfiliado,
+} from "@/lib/afiliado";
+import { lerLista, type ItemDesejo } from "@/lib/lista-desejos";
 import { excedeuLimite, json, origemPermitida, respostaOptions } from "@/lib/public-ai-api";
 
 /* PUBLIC SHARED WISHLIST (Weslei, 05/11/2026). The only writer of
    listas_compartilhadas (service role; the table has RLS and no policies).
    - salvar: creates a list (returns id + secret edit key) or updates it when
-     the key matches. Items are re-checked with lerLista: only Weslei's
-     affiliate links or Mercado Livre addresses survive (rule no. 1).
+     the key matches. Items are re-checked with lerLista and with the owner
+     proof (itensComAfiliadoVerificado): only Weslei's affiliate links or
+     Mercado Livre addresses survive (rule no. 1). The public read path
+     (lista_publica RPC, read straight from the database by the visitor's
+     browser) cannot prove ownership, so the server write is the gate.
    - presente: marks/unmarks an item as bought; only the device that marked
      it (same token) can undo the mark. */
 
@@ -42,6 +51,28 @@ async function sha(s: string) {
 const semQuem = (s: Record<string, Record<string, unknown>>) =>
   Object.fromEntries(Object.entries(s).map(([k, v]) => [k, { nome: v["nome"] ?? "", em: v["em"] }]));
 
+/** Itens da lista com o dono provado em cada link (B4-servidor, 09/12): o
+    link de afiliado de terceiro não entra na lista guardada (nem volta como
+    compra); o item sem link e sem endereço do anúncio sai. Só no servidor. */
+export async function itensComAfiliadoVerificado(
+  itens: ItemDesejo[],
+  opts?: { codigos?: CodigosAfiliado | null; buscar?: BuscarEncurtado },
+): Promise<ItemDesejo[]> {
+  const codigos = opts?.codigos ?? (await carregarCodigosAfiliado());
+  const verificados = await Promise.all(
+    itens.map(async (item) => {
+      const ok =
+        !!item.linkAfiliado &&
+        (await ehLinkDeCompraVerificado(item.linkAfiliado, item.loja, {
+          codigos,
+          buscar: opts?.buscar,
+        }));
+      return { ...item, linkAfiliado: ok ? item.linkAfiliado : null };
+    }),
+  );
+  return verificados.filter((i) => i.linkAfiliado || i.url);
+}
+
 export const Route = createFileRoute("/api/public/lista-compartilhada")({
   server: {
     handlers: {
@@ -62,7 +93,9 @@ export const Route = createFileRoute("/api/public/lista-compartilhada")({
         const tabela = () => (supabaseAdmin as any).from("listas_compartilhadas");
 
         if (e.acao === "salvar") {
-          const itens = lerLista({ itens: e.itens }).itens;
+          /* B4-servidor (09/12): só o link do Weslei é guardado; link de
+             terceiro some da lista antes de gravar. */
+          const itens = await itensComAfiliadoVerificado(lerLista({ itens: e.itens }).itens);
           if (!itens.length) return json(request, { erro: "Nenhum item com link seguro." }, 400);
           const dados = { titulo: e.titulo, ocasiao: e.ocasiao, itens, updated_at: new Date().toISOString() };
           if (e.id && e.chave) {

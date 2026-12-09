@@ -7,9 +7,15 @@
    de entrada; remetente opcional em ALERTA_EMAIL_DE). Sem as chaves, nada
    sai e o aviso fica pendente; quando chegarem, ele sai com o preço daquela
    hora, só se a queda ainda valer.
-   Regra nº 1: botão de compra só com link de afiliado (meli.la); sem ele, o
-   botão abre a comparação no site. */
-import { ehLinkDeAfiliado } from "@/lib/afiliado";
+   Regra nº 1: botão de compra só com link de afiliado (meli.la), com o
+   DONO provado (B4-servidor, 09/12); sem ele, o botão abre a comparação no
+   site. */
+import {
+  carregarCodigosAfiliado,
+  ehLinkDeAfiliado,
+  soAfiliadoVerificado,
+  type CodigosAfiliado,
+} from "@/lib/afiliado";
 import { emailConfigurado, enviarEmail } from "@/lib/enviar-email";
 import { html, SITE } from "@/lib/telegram";
 
@@ -32,9 +38,23 @@ export function quedaValeAviso(
   return base != null && agora <= base * 0.99;
 }
 
-/** Botão do e-mail: link de afiliado ou, sem ele, a comparação no site. */
+/** Botão do e-mail: link de afiliado ou, sem ele, a comparação no site.
+    Pré-filtro por formato; quem envia usa `destinoDoBotaoVerificado`. */
 export function destinoDoBotao(link: string | null, url: string | null) {
   if (ehLinkDeAfiliado(link)) return { href: link as string, texto: "Comprar com segurança" };
+  return { href: `${SITE}/?link=${encodeURIComponent(url ?? "")}`, texto: "Ver no Melhor Escolha" };
+}
+
+/** Botão do e-mail, com o dono provado: só o link do Weslei vira compra;
+    sem prova, o botão abre a comparação no site. Só no servidor. */
+export async function destinoDoBotaoVerificado(
+  link: string | null,
+  url: string | null,
+  opts?: { codigos?: CodigosAfiliado | null },
+) {
+  const codigos = opts?.codigos ?? (await carregarCodigosAfiliado());
+  const href = await soAfiliadoVerificado(link, { codigos });
+  if (href) return { href, texto: "Comprar com segurança" };
   return { href: `${SITE}/?link=${encodeURIComponent(url ?? "")}`, texto: "Ver no Melhor Escolha" };
 }
 
@@ -74,6 +94,8 @@ ${m.alvo != null ? `<p style="margin:14px 0 0;font-size:13px;color:#424245">Seu 
 export async function enviarAlertasEmail(db: Db) {
   if (!emailConfigurado()) return { ok: false, erro: "sem chaves do Resend" };
   const de = process.env["ALERTA_EMAIL_DE"];
+  /* B4-servidor (09/12): os códigos do Weslei, lidos uma vez por chamada. */
+  const codigos = await carregarCodigosAfiliado();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const t = db as any;
   const { data: pendentes } = await t
@@ -125,7 +147,8 @@ export async function enviarAlertasEmail(db: Db) {
       continue;
     }
     const assunto = `${regra.preco_alvo != null && agora <= regra.preco_alvo ? "Chegou no seu preço" : "O preço caiu"}: ${brl(agora)} · ${(m.titulo ?? "Produto").slice(0, 60)}`;
-    const botao = destinoDoBotao(m.link, m.url);
+    /* B4-servidor (09/12): só o link do Weslei vira botão de compra. */
+    const botao = await destinoDoBotaoVerificado(m.link, m.url, { codigos });
     const r = await enviarEmail({
       para,
       de,

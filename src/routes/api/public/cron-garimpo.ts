@@ -3,6 +3,12 @@ import { envioDaAnalise } from "@/lib/internacional-servidor";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { decisaoDaTela, opcoesDaAnalise, type Opcao } from "@/lib/ajudar-escolher";
+import {
+  analiseSoComAfiliadoVerificada,
+  carregarCodigosAfiliado,
+  soAfiliadoVerificado,
+  type CodigosAfiliado,
+} from "@/lib/afiliado";
 import { naoEAlternativa } from "@/lib/alternativa";
 import { diferencasParaCliente } from "@/lib/diferencas";
 import {
@@ -42,7 +48,11 @@ import { aprovadaParaCanal } from "@/lib/qualidade-avaliacao";
    canal_publicacoes), com pausa em sinc_config.operacao_pausada. Resultado
    ambíguo do Telegram (sem resposta) conta como publicado, para não repetir
    às cegas. ?simular=1 só lista. Chamada pelas tarefas do banco (pg_cron)
-   com o cabeçalho x-cron-secret. */
+   com o cabeçalho x-cron-secret.
+   B4-servidor (09/12): o achado só existe com o dono provado: a análise e
+   o link guardados passam pela limpeza verificada antes de qualquer decisão
+   (o pré-filtro por formato não prova o dono, e o que vai ao canal é link
+   de compra). */
 
 const POR_CHAMADA = 2;
 const DIAS_SEM_REPETIR = 7;
@@ -79,30 +89,40 @@ type Achado = {
   temporada: Temporada | null;
 };
 
-function achadoDoPedido(p: {
-  id: number;
-  url_alvo: string | null;
-  link: string | null;
-  analise: unknown;
-}): Achado | null {
+async function achadoDoPedido(
+  p: {
+    id: number;
+    url_alvo: string | null;
+    link: string | null;
+    analise: unknown;
+  },
+  codigos: CodigosAfiliado,
+): Promise<Achado | null> {
   const a = p.analise as Record<string, unknown> | null;
   if (!a || !p.url_alvo || !p.link) return null;
+  /* B4-servidor (09/12): só o link do Weslei vai ao canal: a análise e o
+     link guardados passam pela prova de dono; sem ela, não há achado. O
+     colado é o endereço do anúncio (url_alvo): o link que o cliente colou
+     nunca volta como compra. */
+  const verificada = await analiseSoComAfiliadoVerificada(a, p.url_alvo, codigos);
+  const link = await soAfiliadoVerificado(p.link, { codigos });
+  if (!verificada || !link) return null;
   const { colado, melhorMesmo, alternativa } = decisaoDaTela(
-    opcoesDaAnalise(a, p.link),
+    opcoesDaAnalise(verificada, link),
     null,
-    custosDoMesmoProduto(a),
+    custosDoMesmoProduto(verificada),
   );
   if (!colado) return null;
   /* Importado nunca vai ao canal (01/11, Switch 2: imposto de importação
      no pagamento deixava a "economia" falsa). */
-  if (a["internacional"] === true) return null;
+  if (verificada["internacional"] === true) return null;
   const escolha = alternativa ?? (melhorMesmo?.tipo === "mesmo" ? melhorMesmo : null);
   if (escolha?.internacional === true) return null;
   if (!escolha) {
     /* JÁ É O MENOR PREÇO (05/10): sem loja mais barata nem alternativa, o
        próprio anúncio vira o achado quando é o mais barato do mesmo produto
        contra pelo menos 2 lojas mais caras, com desconto real contra a 2ª. */
-    const m = menorPrecoDoColado(a);
+    const m = menorPrecoDoColado(verificada);
     if (!m || !/^https:\/\/meli\.la\//i.test(colado.link)) return null;
     if (colado.freteGratis !== true) return null;
     if (pareceFalso(colado.titulo)) return null;
@@ -110,7 +130,7 @@ function achadoDoPedido(p: {
        avaliações lidas no anúncio; sem nota lida, só loja oficial. */
     if (!aprovadaParaCanal(colado.avaliacoes ?? null, colado.lojaOficial)) return null;
     /* Preço muito abaixo das outras lojas sem loja oficial (09/10). */
-    if (!colado.lojaOficial && precoMuitoAbaixo(colado.preco, precosDoMesmoProduto(a))) return null;
+    if (!colado.lojaOficial && precoMuitoAbaixo(colado.preco, precosDoMesmoProduto(verificada))) return null;
     return {
       chave: `${p.url_alvo.split("?")[0]}|${colado.link}|menor`,
       pedido: p.id,
@@ -154,7 +174,7 @@ function achadoDoPedido(p: {
   if (
     escolha.tipo === "mesmo" &&
     !escolha.lojaOficial &&
-    precoMuitoAbaixo(escolha.preco, precosDoMesmoProduto(a))
+    precoMuitoAbaixo(escolha.preco, precosDoMesmoProduto(verificada))
   )
     return null;
   if (escolha.tipo === "parecido" && naoEAlternativa(escolha.muda)) return null;
@@ -349,6 +369,9 @@ async function garimparAgora(db: Db, simular: boolean): Promise<Record<string, u
 
   const permitidos = new Set((vistos ?? []).map((v) => v.url_produto).filter(Boolean));
   const vistosAqui = new Set<string>();
+  /* B4-servidor (09/12): os códigos do Weslei, lidos uma vez por chamada
+     (cache de 1 minuto em memória) e passados a cada achado. */
+  const codigos = await carregarCodigosAfiliado();
   const achados: Array<Achado & { fresco: boolean; conferidoEm: string | null }> = [];
   for (const p of pedidos ?? []) {
     if (!p.url_alvo || !permitidos.has(p.url_alvo) || vistosAqui.has(p.url_alvo)) continue;
@@ -357,10 +380,13 @@ async function garimparAgora(db: Db, simular: boolean): Promise<Record<string, u
     const env = p.analise
       ? await envioDaAnalise(p.analise as Record<string, unknown>, p.url_alvo).catch(() => ({}))
       : {};
-    const x = achadoDoPedido({
-      ...p,
-      analise: p.analise ? aplicarEnvio(p.analise as never, env) : p.analise,
-    });
+    const x = await achadoDoPedido(
+      {
+        ...p,
+        analise: p.analise ? aplicarEnvio(p.analise as never, env) : p.analise,
+      },
+      codigos,
+    );
     if (x)
       achados.push({
         ...x,

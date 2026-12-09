@@ -2,12 +2,19 @@
    server function com o token da sessão, e o contexto vem de
    painel_fundador(7), que só responde à conta mestre (checagem no banco).
    Sem a conta mestre, nada de modelo nem de número. Links na resposta só os
-   de afiliado do Weslei (Regra nº 1); qualquer outro endereço é trocado. */
+   de afiliado do Weslei (Regra nº 1, B4-servidor 09/12: com o dono provado,
+   não só o formato); qualquer outro endereço é trocado. */
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { ehLinkDeCompra } from "@/lib/afiliado";
+import {
+  carregarCodigosAfiliado,
+  ehLinkDeCompra,
+  ehLinkDeCompraVerificado,
+  type BuscarEncurtado,
+  type CodigosAfiliado,
+} from "@/lib/afiliado";
 import { resumo, type Painel } from "@/lib/painel-fundador";
 import { diasAte, rotuloDa, temporadasEmDestaque } from "@/lib/sazonal";
 
@@ -220,13 +227,37 @@ export function promptDoCopiloto(contexto: unknown, historico: MensagemCopiloto[
   ].join("\n");
 }
 
-/** Troca todo endereço que não é link de afiliado do Weslei. */
+/** Troca todo endereço que não é link de afiliado do Weslei. Pré-filtro por
+ *  formato; quem responde usa `limparRespostaVerificada`. */
 export function limparResposta(texto: string) {
   return texto
     .replace(/https?:\/\/[^\s)\]>"']+/gi, (url) =>
       ehLinkDeCompra(url) ? url : "[link de afiliado]",
     )
     .trim();
+}
+
+/** `limparResposta`, com o dono provado: só o link de afiliado do Weslei
+ *  sobrevive no texto; o resto vira "[link de afiliado]". Só no servidor. */
+export async function limparRespostaVerificada(
+  texto: string,
+  opts?: { codigos?: CodigosAfiliado | null; buscar?: BuscarEncurtado },
+): Promise<string> {
+  const codigos = opts?.codigos ?? (await carregarCodigosAfiliado());
+  const partes = texto.split(/(https?:\/\/[^\s)\]>"']+)/gi);
+  const saida: string[] = [];
+  for (const parte of partes) {
+    if (!/^https?:\/\//i.test(parte)) {
+      saida.push(parte);
+      continue;
+    }
+    saida.push(
+      (await ehLinkDeCompraVerificado(parte, undefined, { codigos, buscar: opts?.buscar }))
+        ? parte
+        : "[link de afiliado]",
+    );
+  }
+  return saida.join("").trim();
 }
 
 export const perguntarAoCopiloto = createServerFn({ method: "POST" })
@@ -259,6 +290,6 @@ export const perguntarAoCopiloto = createServerFn({ method: "POST" })
     } catch {
       texto = r.texto;
     }
-    texto = limparResposta(texto);
+    texto = await limparRespostaVerificada(texto);
     return texto ? { resposta: texto } : { erro: "modelo" as const };
   });

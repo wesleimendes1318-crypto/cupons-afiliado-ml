@@ -1,9 +1,18 @@
 /* Trava final do que os outros marketplaces mostram na tela (09/10): vale
    para o resultado das APIs e para o gravado pela extensão. Mesmas regras
    do Mercado Livre: só link de afiliado do próprio marketplace, nada usado
-   nem falso, foto dos hosts conhecidos e o resumo do que foi lido. */
+   nem falso, foto dos hosts conhecidos e o resumo do que foi lido.
+   B4-servidor (09/12): `limparResultado` prova só o FORMATO do link
+   (pré-filtro, usado também no cliente); quem serve o resultado no servidor
+   usa `limparResultadoVerificado`, que prova o DONO de cada link. */
 import { avaliacoesValidas } from "@/lib/avaliacoes";
-import { ehLinkDeCompra } from "@/lib/afiliado";
+import {
+  carregarCodigosAfiliado,
+  ehLinkDeCompra,
+  ehLinkDeCompraVerificado,
+  type BuscarEncurtado,
+  type CodigosAfiliado,
+} from "@/lib/afiliado";
 import type { LojaExterna, ResumoMarketplace } from "@/lib/coletor-multiloja";
 import { pareceFalso } from "@/lib/falsificado";
 import { diferencaDeModelo, travaDeComparacao } from "@/lib/modelo-titulo";
@@ -136,4 +145,24 @@ export function limparResultado(r: unknown, tituloColado?: string | null): Respo
     ...(resumo ? { resumo } : {}),
     ...(o.incompleto === true ? { incompleto: true } : {}),
   };
+}
+
+/** `limparResultado`, com o dono provado em cada link: só o link do Weslei
+    sobrevive na lista; o resto sai (o botão da tela gera o dele no clique,
+    ou a loja some). Só no servidor. */
+export async function limparResultadoVerificado(
+  r: unknown,
+  tituloColado?: string | null,
+  opts?: { codigos?: CodigosAfiliado | null; buscar?: BuscarEncurtado },
+): Promise<RespostaMultiloja> {
+  const limpo = limparResultado(r, tituloColado);
+  const codigos = opts?.codigos ?? (await carregarCodigosAfiliado());
+  const lojas: LojaExterna[] = [];
+  for (const l of limpo.lojas) {
+    if (
+      await ehLinkDeCompraVerificado(l.link, l.marketplace, { codigos, buscar: opts?.buscar })
+    )
+      lojas.push(l);
+  }
+  return { ...limpo, lojas };
 }

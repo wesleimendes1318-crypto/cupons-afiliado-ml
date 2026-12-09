@@ -8,7 +8,7 @@ import {
   type LojaExterna,
   type ResumoMarketplace,
 } from "@/lib/coletor-multiloja";
-import { limparResultado } from "@/lib/multiloja-resultado";
+import { limparResultadoVerificado } from "@/lib/multiloja-resultado";
 import { origemPermitida } from "@/lib/public-ai-api";
 
 /* OUTROS MARKETPLACES (09/10): o mesmo produto na Amazon e na Shopee.
@@ -76,9 +76,12 @@ export const Route = createFileRoute("/api/public/multiloja")({
           .select("resultado,criado_em")
           .eq("pedido_id", entrada.pedido)
           .maybeSingle();
+        /* B4-servidor (09/12): o guardado passa pela prova de dono antes de
+           voltar: link de terceiro gravado (pela extensão ou antes desta
+           correção) não chega à tela. */
         const base =
           guardado && Date.now() - Date.parse(guardado.criado_em) < CACHE_MS
-            ? limparResultado(guardado.resultado)
+            ? await limparResultadoVerificado(guardado.resultado)
             : null;
 
         const { data: ped } = await db
@@ -167,13 +170,21 @@ export const Route = createFileRoute("/api/public/multiloja")({
             categoria: a.categoria ?? null,
             chave: chaveDoOriginal(p.url_alvo, entrada.pedido),
           });
-          /* Trava final: só link de afiliado do próprio marketplace. */
+          /* Trava final: só link de afiliado do próprio marketplace
+             (pré-filtro por formato; a prova de dono é em
+             limparResultadoVerificado, antes de guardar e devolver). */
           lojas = r.lojas.filter((l) => ehLinkDeCompra(l.link, l.marketplace));
           resumo = r.resumo;
         } catch {
           lojas = [];
         }
-        const resposta: Resposta = { ativo: true, lojas, ...(resumo ? { resumo } : {}) };
+        /* B4-servidor (09/12): o resultado guardado e devolvido já sai com
+           o dono provado em cada link. */
+        const resposta: Resposta = await limparResultadoVerificado({
+          ativo: true,
+          lojas,
+          ...(resumo ? { resumo } : {}),
+        });
         await db.from("multiloja_resultados").upsert({
           pedido_id: entrada.pedido,
           resultado: resposta,
@@ -184,7 +195,7 @@ export const Route = createFileRoute("/api/public/multiloja")({
           .update({ concluido_em: new Date().toISOString() })
           .eq("pedido_id", entrada.pedido)
           .is("concluido_em", null);
-        return Response.json(limparResultado(resposta), {
+        return Response.json(resposta, {
           headers: { "Cache-Control": "no-store" },
         });
       },
