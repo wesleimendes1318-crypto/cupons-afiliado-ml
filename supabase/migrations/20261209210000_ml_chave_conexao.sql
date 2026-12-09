@@ -6,5 +6,5 @@
 -- quando o fundador pede o link (src/lib/ml-conexao-admin.ts). O valor
 -- nunca sai do servidor: so a URL completa, aberta pelo fundador.
 INSERT INTO public.sinc_config (chave, valor)
-VALUES ('ml_chave_conexao', encode(gen_random_bytes(24), 'hex'))
+VALUES ('ml_chave_conexao', md5(random()::text || clock_timestamp()::text) || md5(clock_timestamp()::text || random()::text))
 ON CONFLICT (chave) DO NOTHING;
