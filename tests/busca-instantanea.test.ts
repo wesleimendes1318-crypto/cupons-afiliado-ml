@@ -18,6 +18,8 @@ const consulta = () => {
     "contains",
   ])
     q[m] = () => q;
+  q.maybeSingle = async () => ({ data: null });
+  q.single = async () => ({ data: null });
   q.then = (ok: (v: unknown) => void, falha: (e: unknown) => void) =>
     linhas ? ok({ data: linhas }) : falha(new Error("sem banco"));
   return q;

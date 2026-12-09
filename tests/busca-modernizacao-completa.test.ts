@@ -9,6 +9,8 @@ const consulta = () => {
   const q: Record<string, unknown> = {};
   for (const m of ["select", "gte", "lte", "not", "in", "or", "order", "ilike", "limit", "eq", "contains"])
     q[m] = () => q;
+  q.maybeSingle = async () => ({ data: null });
+  q.single = async () => ({ data: null });
   q.then = (ok: (v: unknown) => void) => ok({ data: linhas });
   return q;
 };

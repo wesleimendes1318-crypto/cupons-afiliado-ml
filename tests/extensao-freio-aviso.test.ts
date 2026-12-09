@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 
 // 15/11: 10+ captcha hits in parallel sent 10+ phone alerts and escalated the pause to 60 min.
 test("extensão: captchas em paralelo geram um aviso só e não renovam a pausa", async () => {
-  const src = readFileSync(new URL("../extensao/background.js", import.meta.url), "utf8");
+  const src = readFileSync(new URL("../extensao/background.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   const trecho = src.slice(src.indexOf("const PAUSAS_MS"), src.indexOf("let avisouLivre"));
   const store: Record<string, any> = {};
   let avisos = 0;
@@ -20,7 +20,7 @@ test("extensão: captchas em paralelo geram um aviso só e não renovam a pausa"
 });
 
 function carregarFreio(store: Record<string, any>, onAviso: () => void) {
-  const src = readFileSync(new URL("../extensao/background.js", import.meta.url), "utf8");
+  const src = readFileSync(new URL("../extensao/background.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   const trecho = src.slice(src.indexOf("const PAUSAS_MS"), src.indexOf("let avisouLivre"));
   const chrome = { storage: { local: {
     get: async (k: string | string[]) => Object.fromEntries((Array.isArray(k) ? k : [k]).filter((x) => x in store).map((x) => [x, store[x]])),
@@ -54,13 +54,13 @@ test("extensão: depois do 1º aviso, nenhum outro até o Weslei liberar", async
 });
 
 test("extensão: liberar no popup apaga a trava de aprovação", () => {
-  const src = readFileSync(new URL("../extensao/background.js", import.meta.url), "utf8");
+  const src = readFileSync(new URL("../extensao/background.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   const liberar = src.slice(src.indexOf("async function liberarFreio"), src.indexOf("let abaVerificacao"));
   expect(liberar).toContain("'aguardandoAprovacao'");
 });
 
 test("extensão: aviso no celular é silencioso das 22h às 8h", () => {
-  const src = readFileSync(new URL("../extensao/background.js", import.meta.url), "utf8");
+  const src = readFileSync(new URL("../extensao/background.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   const ini = src.indexOf("function horaDeDormirSP");
   const corpo = src.slice(ini, src.indexOf("\n}\n", ini) + 2);
   const dormir = new Function("minutosAgoraSP", corpo + "; return horaDeDormirSP;")(() => 0);
