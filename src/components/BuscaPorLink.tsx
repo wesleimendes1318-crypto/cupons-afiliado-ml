@@ -911,7 +911,7 @@ const ETAPAS: Array<{ id: Fase; rotulo: string }> = [
                    abre outros apps: a pessoa precisa sair para o navegador;
      computador  - abre o anúncio no site, numa aba nova.
    Decidido só no navegador (depois de montar), nunca no servidor. */
-type Dispositivo = "celular" | "app-interno" | "computador";
+export type Dispositivo = "celular" | "app-interno" | "computador";
 
 function useDispositivo(): Dispositivo {
   const [d, setD] = useState<Dispositivo>("computador");
@@ -928,8 +928,16 @@ function useDispositivo(): Dispositivo {
   return d;
 }
 
+/* Botão de compra (10/12, Weslei: no celular, "Abrir no app"): no celular o
+   link abre o app da loja, então o texto diz isso; no computador abre o site
+   e o texto continua "Comprar com segurança". "app-interno" (navegador de
+   dentro de outro app) fica com o texto do computador: lá o link não abre o
+   app da loja direto. */
 function textoDoBotao(d: Dispositivo, base: string) {
-  return d === "celular" ? `${base} pelo app` : base;
+  if (d !== "celular") return base;
+  if (base.startsWith("Comprar com segurança")) return base.replace("Comprar com segurança", "Abrir no app");
+  if (base.startsWith("Comprar por ")) return base.replace("Comprar por ", "Abrir no app por ");
+  return base;
 }
 
 function AvisoDoBotao({ d }: { d: Dispositivo }) {
@@ -3921,6 +3929,7 @@ function Resultado({
               gerarLink={gerarLinkMl}
               chavePedido={chavePedido}
               vendedoresMl={vendedoresMl}
+              dispositivo={dispositivo}
             />
           </div>
         )}
@@ -4220,7 +4229,7 @@ function VereditoEconomia({
               className="flex w-full items-center justify-center gap-1.5 rounded-full bg-[#0071e3] py-3.5 animate-botao-destaque text-center text-base font-bold text-white shadow-sm transition duration-200 hover:brightness-95 active:scale-[0.99] motion-reduce:transition-none"
             >
               <ShieldCheck className="size-4" aria-hidden="true" />
-              {textoDoBotao(dispositivo, "Comprar com segurança").replace(" pelo app", " no app")}
+              {textoDoBotao(dispositivo, "Comprar com segurança")}
             </a>
             <AvisoDoBotao d={dispositivo} />
           </>
@@ -5459,10 +5468,7 @@ function MelhorAlternativa({
                 className="mt-3 block w-full rounded-full border-2 border-[#0071e3] bg-card py-2.5 text-center text-sm font-bold text-[#0058b0] transition-colors hover:bg-[#0071e3]/5"
               >
                 <ShieldCheck className="mr-1.5 inline size-4 align-[-3px]" aria-hidden="true" />
-                {textoDoBotao(dispositivo, `Comprar com segurança por ${brl(p.preco)}`).replace(
-                  " pelo app",
-                  " no app",
-                )}
+                {textoDoBotao(dispositivo, `Comprar com segurança por ${brl(p.preco)}`)}
               </a>
             ) : p.url ? (
               <div className="mt-3">
@@ -7312,12 +7318,9 @@ function OutraLojaComCupom({
             "mt-2 block w-full rounded-md bg-[#0071e3] py-2.5 text-center text-sm font-bold text-white transition-colors hover:brightness-95"
           }
         >
-          {/* Regra do Weslei: nunca o nome da loja no botão; texto de compra segura. */}
+          {/* Regra do Weslei: nunca o nome da loja no botão; no celular, "Abrir no app". */}
           <ShieldCheck className="mr-1.5 inline size-4 align-[-3px]" aria-hidden="true" />
-          {textoDoBotao(dispositivo, `Comprar com segurança por ${brl(oferta.final)}`).replace(
-            " pelo app",
-            " no app",
-          )}
+          {textoDoBotao(dispositivo, `Comprar com segurança por ${brl(oferta.final)}`)}
         </a>
       ) : oferta.url ? (
         <div className="mt-2">
@@ -8214,10 +8217,7 @@ function AjudaParaEscolher({
         className="animate-botao-destaque mt-2 block w-full rounded-md bg-[#0071e3] py-2.5 text-center text-sm font-bold text-white transition-colors hover:brightness-95"
       >
         <ShieldCheck className="mr-1.5 inline size-4 align-[-3px]" aria-hidden="true" />
-        {textoDoBotao(dispositivo, `Comprar com segurança por ${brl(e.preco)}`).replace(
-          " pelo app",
-          " no app",
-        )}
+        {textoDoBotao(dispositivo, `Comprar com segurança por ${brl(e.preco)}`)}
       </a>
       <p className="mt-1 text-[10px] text-secondary-ink">
         Análise feita com os preços e as informações desta comparação.
