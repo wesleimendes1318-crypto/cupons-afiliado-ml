@@ -79,10 +79,17 @@ mock.module("@/lib/cheaper-inference", () => ({
     texto: JSON.stringify({ buscas: ["maquina lava e seca"], tipoProduto: "maquina", resumo: "" }),
   }),
 }));
-const { buscaGuiada, ordenarPorPrecoSeBarato } = await import("@/lib/busca-guiada");
+const { buscaGuiada, ordenarPorPrecoSeBarato, __limparEstadoBuscaParaTeste } = await import(
+  "@/lib/busca-guiada"
+);
 
 const fetchOriginal = globalThis.fetch;
 beforeAll(() => {
+  /* O bloqueio de /items (10 min após 3 recusas) é estado process-wide e
+     vazaria de outro arquivo (09/12, CI vermelho): sem isto os preços
+     sairiam null quando o arquivo rodasse depois de um que simula o
+     /items recusado. */
+  __limparEstadoBuscaParaTeste();
   globalThis.fetch = (async (entrada: RequestInfo | URL) => {
     const u = new URL(String(entrada));
     const q = u.searchParams.get("q") ?? "";

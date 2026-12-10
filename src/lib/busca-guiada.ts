@@ -408,6 +408,19 @@ function fichaDoCatalogo(id: string): Promise<ProdutoDoCatalogo | null> {
   return p;
 }
 
+/** Só para testes: limpa o memo de ofertas/fichas e o bloqueio de /items.
+    O estado é process-wide e vazaria entre arquivos no `bun test` (o
+    mock.module também é): um arquivo que simula o /items recusado (403)
+    deixaria o bloqueio de 10 min ativo para o arquivo seguinte, e os
+    cartões dele sairiam sem preço. A produção não usa isto; o
+    comportamento do bloqueio em si não muda. */
+export function __limparEstadoBuscaParaTeste(): void {
+  OFERTAS.clear();
+  FICHAS.clear();
+  recusasSeguidas = 0;
+  itensBloqueadosAte = 0;
+}
+
 /** O produto com o anúncio de referência (1ª oferta NOVA da lista oficial),
     ou null sem oferta ativa ou fora da faixa de preço. */
 async function comOferta(

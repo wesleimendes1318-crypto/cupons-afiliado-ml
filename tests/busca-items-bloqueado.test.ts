@@ -78,6 +78,11 @@ describe("offers read refused by ML (27/11)", () => {
   });
 
   test("'smart tv 50 4k' shows the TVs without a price instead of nothing", async () => {
+    /* Delta, não total acumulado (09/12): o `bun test --randomize` embaralha
+       os testes dentro do arquivo, e o outro teste aqui faz 6 leituras; o
+       que esta asserção mede é "cada produto tem as ofertas pedidas no
+       máximo uma vez" nesta chamada. */
+    const antes = leiturasItems;
     const { resultados } = await buscaGuiada("smart tv 50 4k", null);
     const tvs = resultados.filter((r) => /smart tv/i.test(r.nome));
     expect(tvs.length).toBeGreaterThanOrEqual(2);
@@ -88,7 +93,7 @@ describe("offers read refused by ML (27/11)", () => {
     }
     expect(resultados.some((r) => /suporte/i.test(r.nome))).toBe(false);
     // The 403 stays memoized: each product's offers are asked at most once.
-    expect(leiturasItems).toBeLessThanOrEqual(NOMES.length);
+    expect(leiturasItems - antes).toBeLessThanOrEqual(NOMES.length);
   });
 
   test("after 3 refusals in a row, the other products skip the /items read", async () => {

@@ -208,8 +208,26 @@ mock.module("@/integrations/supabase/client.server", () => ({
   supabaseAdmin: {
     from: () => {
       const q: Record<string, unknown> = {};
-      for (const m of ["select", "gte", "not", "or", "order", "limit"])
+      /* Mesma lista dos outros mocks do repo (09/12): o mock.module vaza
+         entre arquivos no `bun test`, e este mock sem `.eq`/`.maybeSingle`
+         quebrava o telegram-setup.test.ts no CI (`.eq is not a function`).
+         O `then` continua rejeitando ("sem banco"): é o cenário do teste. */
+      for (const m of [
+        "select",
+        "gte",
+        "lte",
+        "not",
+        "in",
+        "or",
+        "order",
+        "ilike",
+        "limit",
+        "eq",
+        "contains",
+      ])
         q[m] = () => q;
+      q.maybeSingle = async () => ({ data: null });
+      q.single = async () => ({ data: null });
       q.then = (_ok: (v: unknown) => void, falha: (e: unknown) => void) =>
         falha(new Error("sem banco"));
       return q;
@@ -217,7 +235,7 @@ mock.module("@/integrations/supabase/client.server", () => ({
     rpc: async () => ({ data: null }),
   },
 }));
-const { buscaGuiada } = await import("@/lib/busca-guiada");
+const { buscaGuiada, __limparEstadoBuscaParaTeste } = await import("@/lib/busca-guiada");
 const { extrairIntencaoRapida } = await import("@/lib/busca-intencao");
 
 const fetchOriginal = globalThis.fetch;
@@ -274,6 +292,9 @@ const buscar = async (q: string) =>
 
 afterAll(() => {
   globalThis.fetch = fetchOriginal;
+  /* Limpa o bloqueio de /items que os cenários disparam (o /items é 403 no
+     stub): sem isto o arquivo seguinte herdaria o bloqueio de 10 min. */
+  __limparEstadoBuscaParaTeste();
 });
 
 describe("fim a fim: anti mofo e ventilador (09/12)", () => {
