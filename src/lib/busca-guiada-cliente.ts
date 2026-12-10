@@ -49,6 +49,8 @@ export type Resposta = {
   anuncios?: { id: number; chave: string } | null;
   /** Apparel listings read by the extension, one per piece, with its lock words. */
   anunciosPecas?: { id: number; chave: string; marca: string; modelo: string }[];
+  /* Sugestões quando nada casa ("você quis dizer", termos próximos). */
+  sugestoes?: string[];
   /* "Carregar mais": de onde continuar (null = o catálogo acabou). */
   proximo?: number | null;
 };

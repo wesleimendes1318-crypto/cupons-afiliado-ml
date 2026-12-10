@@ -84,7 +84,7 @@ function semAcento(s: string) {
   return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 }
 
-const PALAVRAS_VAZIAS = new Set([
+export const PALAVRAS_VAZIAS = new Set([
   "de",
   "da",
   "do",
@@ -158,7 +158,15 @@ export function nomeTemOTipo(nome: string, tipo: string | null): boolean {
     .replace(/[^a-z0-9]+/g, " ")
     .trim()} `;
   const raiz = tipo.replace(/(es|s)$/, "");
-  if (n.includes(` ${tipo} `) || n.includes(` ${raiz} `) || n.includes(` ${raiz}s `))
+  /* 09/12 ("ventilador" devolveu zero): faltava a forma em "-es" —
+     "ventilador" não casava com "ventiladores" nem "desumidificador"
+     com "desumidificadores". */
+  if (
+    n.includes(` ${tipo} `) ||
+    n.includes(` ${raiz} `) ||
+    n.includes(` ${raiz}s `) ||
+    n.includes(` ${raiz}es `)
+  )
     return true;
   /* Tipo composto ("airfryer"): o nome usa o espaço ("Air Fryer"), então
      testa também a forma junta, só para os compostos conhecidos. */

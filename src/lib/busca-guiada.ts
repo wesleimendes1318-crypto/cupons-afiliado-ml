@@ -33,6 +33,7 @@ import {
   ehBuscaDeCalcado,
 } from "@/lib/busca-intencao";
 import { normalizar, ordenarPelaIntencao } from "@/lib/busca-sugestoes";
+import { algumTermoCasa, casaComAConsulta } from "@/lib/relevancia-busca";
 import { marcaDoTitulo, marcasDosResultados } from "@/lib/busca-resultados";
 
 export { foraDaIntencao };
@@ -102,6 +103,9 @@ export type RespostaBusca = {
   variantes?: string[];
   /** Próxima leitura do "Carregar mais" (null = o catálogo acabou). */
   proximo?: number | null;
+  /** Sugestões quando nada casa com o pedido ("você quis dizer", termos
+      próximos da taxonomia): vazio com sugestão, nunca enchimento. */
+  sugestoes?: string[];
   /** A API do Mercado Livre falhou em todas as leituras e não há o que
       mostrar: a rota responde 502 em vez de lista vazia silenciosa. */
   falhaApi?: boolean;
@@ -404,6 +408,19 @@ function fichaDoCatalogo(id: string): Promise<ProdutoDoCatalogo | null> {
   return p;
 }
 
+/** Só para testes: limpa o memo de ofertas/fichas e o bloqueio de /items.
+    O estado é process-wide e vazaria entre arquivos no `bun test` (o
+    mock.module também é): um arquivo que simula o /items recusado (403)
+    deixaria o bloqueio de 10 min ativo para o arquivo seguinte, e os
+    cartões dele sairiam sem preço. A produção não usa isto; o
+    comportamento do bloqueio em si não muda. */
+export function __limparEstadoBuscaParaTeste(): void {
+  OFERTAS.clear();
+  FICHAS.clear();
+  recusasSeguidas = 0;
+  itensBloqueadosAte = 0;
+}
+
 /** O produto com o anúncio de referência (1ª oferta NOVA da lista oficial),
     ou null sem oferta ativa ou fora da faixa de preço. */
 async function comOferta(
@@ -535,6 +552,9 @@ export async function buscarNoCatalogo(
     teto?: number;
     /** Produtos que já estão na tela: nem gastam a leitura da oferta. */
     ignorar?: Set<string>;
+    /** Régua de relevância (09/12): o candidato só entra se o título
+        casar com TODOS os termos significativos desta consulta. */
+    consulta?: string | undefined;
   } = {},
 ) {
   const max = opcoes.max ?? 8;
@@ -575,6 +595,9 @@ export async function buscarNoCatalogo(
       /* Réplica, "1:1", linha AAA ou clone sem marca nunca entra (27/10). */
       if (pareceFalso(p.name)) continue;
       if (opcoes.rejeitar?.(String(p.name ?? ""))) continue;
+      /* 09/12 ("anti mofo" casou só "anti"): o candidato tem de casar com
+         TODOS os termos significativos da consulta, não só com o tipo. */
+      if (opcoes.consulta && !casaComAConsulta(String(p.name ?? ""), opcoes.consulta)) continue;
       /* Outra categoria nunca entra (11/10: bebedouro pet x fonte de Buda). */
       if (dominios && !dominios.has(String(p.domain_id ?? ""))) continue;
       if (!dominios && tipo && !nomeTemOTipo(String(p.name ?? ""), tipo)) continue;
@@ -628,6 +651,10 @@ export function resultadosDaBuscaPublica(
     pisoPreco?: number | null | undefined;
     tipo?: string | null | undefined;
     rejeitar?: ((nome: string) => boolean) | undefined;
+    /** Régua de relevância (09/12): o anúncio só entra se o título casar
+        com TODOS os termos significativos desta consulta (a busca pública
+        do ML é OU/fuzzy: "anti mofo" traz "anti-vazamento"). */
+    consulta?: string | undefined;
   } = {},
 ): ResultadoBusca[] {
   const lista = Array.isArray(payload?.results) ? payload!.results! : [];
@@ -641,6 +668,7 @@ export function resultadosDaBuscaPublica(
     if (a.condition !== "new" || preco == null || !(preco > 0)) continue;
     if (pareceFalso(nome) || opcoes.rejeitar?.(nome)) continue;
     if (opcoes.tipo && !nomeTemOTipo(nome, opcoes.tipo)) continue;
+    if (opcoes.consulta && !casaComAConsulta(nome, opcoes.consulta)) continue;
     if (opcoes.precoMax && preco > opcoes.precoMax * 1.05) continue;
     if (opcoes.precoMin && preco < opcoes.precoMin * 0.95) continue;
     if (opcoes.pisoPreco && preco < opcoes.pisoPreco) continue;
@@ -684,6 +712,8 @@ export async function buscarNaBuscaPublica(
     pisoPreco?: number | null | undefined;
     tipo?: string | null | undefined;
     rejeitar?: ((nome: string) => boolean) | undefined;
+    /** Régua de relevância (09/12): repassada ao mapeamento. */
+    consulta?: string | undefined;
   } = {},
 ): Promise<ResultadoBusca[]> {
   const lotes = await Promise.all(
@@ -851,6 +881,9 @@ export function filtrarEstoque(
     pisoPreco?: number | null;
     rejeitar?: (nome: string) => boolean;
     dominios?: Set<string> | null;
+    /** Régua de relevância (09/12): a linha só entra se o nome casar com
+        TODOS os termos significativos desta consulta. */
+    consulta?: string;
   },
 ): ResultadoBusca[] {
   const tipos = [...new Set(buscas.map((b) => tipoDoProduto(b)).filter(Boolean))] as string[];
@@ -860,6 +893,7 @@ export function filtrarEstoque(
     if (!l.item || !/^MLB\d+$/.test(l.item) || !/^MLB\d+$/.test(l.produto) || preco == null)
       continue;
     if (pareceFalso(l.nome) || opcoes.rejeitar?.(l.nome)) continue;
+    if (opcoes.consulta && !casaComAConsulta(l.nome, opcoes.consulta)) continue;
     if (
       opcoes.dominios
         ? !opcoes.dominios.has(String(l.dominio_ml ?? ""))
@@ -1084,16 +1118,42 @@ export async function buscaGuiada(
     max: maximo,
     teto: 80,
     contagem,
+    /* Régua de relevância (09/12): todas as pernas que usam `opcoes` só
+       aceitam o produto que casa com TODOS os termos significativos do
+       pedido (a perna sem marca sobrescreve com a frase sem a marca). */
+    consulta: q,
   };
   const excluir = new Set(anterior.excluir ?? []);
   let achados: ResultadoBusca[] = [];
+  /* PELO MENOS 20 SEMPRE (Weslei, 02/11). Contam só os cartões COM preço:
+     os sem preço somem na hora de servir (09/12, "ventilador" zerou com
+     a página cheia de cartões sem preço), então a página só está completa
+     quando tem 20 com preço. */
+  const comPreco = () => achados.filter((r) => r.preco != null && r.preco > 0).length;
   /* PELO MENOS 20 SEMPRE (Weslei, 02/11). */
-  const juntar = (novos: ResultadoBusca[]) => {
-    const vistos = new Set([...excluir, ...achados.map((r) => r.produto)]);
+  const juntar = (novos: ResultadoBusca[], consulta: string | null = q) => {
+    const porProduto = new Map(achados.map((r, k) => [r.produto, k]));
+    const entrada: ResultadoBusca[] = [];
+    for (const n of novos) {
+      /* Régua de relevância (09/12): a perna já filtra, mas o ponto único
+         aqui cobre todas (inclusive mais vendidos e prévia). `null` pula
+         o portão: a perna já filtrou pela própria frase (peças do look). */
+      if (consulta != null && !casaComAConsulta(n.nome, consulta)) continue;
+      const k = porProduto.get(n.produto);
+      if (k != null) {
+        /* 09/12 ("ventilador" zerou): o cartão com preço SUBSTITUI o sem
+           preço do mesmo produto — antes o com preço era descartado como
+           repetido e a tela escondia o sem preço, zerando a busca. */
+        if (achados[k]!.preco == null && n.preco != null) achados[k] = n;
+        continue;
+      }
+      if (excluir.has(n.produto)) continue;
+      entrada.push(n);
+    }
     /* Curador while collecting, so the page still fills to 20 after drops. */
     achados = curarResultados(
       q,
-      [...achados, ...novos.filter((r) => !vistos.has(r.produto))],
+      [...achados, ...entrada],
       (r) => r.nome,
       undefined,
       (r) => r.imagem,
@@ -1135,7 +1195,7 @@ export async function buscaGuiada(
     let k = Math.max(0, anterior.cursor ?? (pagina - 1) * 4);
     while (
       k < passos.length &&
-      achados.length < ALVO_SEGUINTE &&
+      comPreco() < ALVO_SEGUINTE &&
       Date.now() - inicio < PRAZO_DA_PAGINA_MS
     ) {
       const lote = passos.slice(k, k + 2);
@@ -1146,11 +1206,12 @@ export async function buscaGuiada(
     /* Catalog ran dry (apparel: most catalog products have no offer): the
        category best sellers complete the page once, then it ends. */
     if (
-      achados.length < ALVO_SEGUINTE &&
+      comPreco() < ALVO_SEGUINTE &&
       proximo === null &&
       !anterior.excluir?.includes("fim-mv")
     ) {
-      juntar(await maisVendidosDaCategoria(q, opcoes));
+      /* A perna já filtra (algum termo do pedido): o portão E não vale. */
+      juntar(await maisVendidosDaCategoria(q, opcoes), null);
     }
   } else {
     /* O estoque próprio é lido junto com a 1ª leitura do catálogo. */
@@ -1204,20 +1265,24 @@ export async function buscaGuiada(
           ...opcoes,
           tipoDaBusca: false,
           limite: 20,
+          /* A perna ampla é OU por desenho (qualquer palavra do pedido):
+             o portão E não vale aqui; o `rejeitar` abaixo é o filtro. */
+          consulta: undefined,
           rejeitar: (nome) => opcoes.rejeitar(nome) || !palavras.some((p) => nomeTemOTipo(nome, p)),
         }),
+        null,
       );
     }
     /* 27/11: own stock always joins (priced cards), not only below 20. */
     juntar(await estoque);
     /* Mais fundo nas mesmas buscas (50-90), de 20 em 20. */
     /* Speed (05/11): the deeper reads go in parallel, not one after another. */
-    if (achados.length < ALVO_PRIMEIRA) {
+    if (comPreco() < ALVO_PRIMEIRA) {
       const fundo = await Promise.all(
         [50, 70].map((offset) => ler({ buscas: intencao.buscas, offset }).catch(() => [])),
       );
       for (const r of fundo) juntar(r);
-      if (achados.length < MINIMO_RESULTADOS)
+      if (comPreco() < MINIMO_RESULTADOS)
         juntar(await ler({ buscas: intencao.buscas, offset: 90 }));
     }
     /* As marcas que apareceram viram variantes ("geladeira frost free
@@ -1225,27 +1290,30 @@ export async function buscaGuiada(
     variantes = variantesPorMarca(intencao.buscas[0] ?? q.slice(0, 60), achados);
     if (!variantes.length) variantes = variantesPorCor(intencao.buscas[0] ?? q.slice(0, 60));
     proximo = 0;
-    if (achados.length && achados.length < ALVO_PRIMEIRA && variantes.length) {
+    if (achados.length && comPreco() < ALVO_PRIMEIRA && variantes.length) {
       juntar(await ler({ buscas: variantes.slice(0, 4), offset: 0 }));
     }
   }
   /* Aparelho: a posição na lista oficial de mais vendidos marca cada um
      (ordem "Mais vendidos" na tela) e, abaixo de 20, a lista completa. */
   const listas = regra ? await lerMaisVendidos(regra.categorias) : undefined;
-  if (pagina === 0 && achados.length < ALVO_PRIMEIRA) {
-    juntar(await maisVendidosDaCategoria(q, opcoes, listas));
+  if (pagina === 0 && comPreco() < ALVO_PRIMEIRA) {
+    /* A perna já filtra (algum termo do pedido): o portão E não vale. */
+    juntar(await maisVendidosDaCategoria(q, opcoes, listas), null);
   }
   /* 07/11 (apparel: few catalog products have an offer): best sellers of
      each piece's own category (camisetas esportivas, shorts...). */
-  if (pagina === 0 && pecas.length && achados.length < ALVO_PRIMEIRA) {
+  if (pagina === 0 && pecas.length && comPreco() < ALVO_PRIMEIRA) {
     for (const r of await Promise.all(pecas.map((p) => maisVendidosDaCategoria(p, opcoes))))
-      juntar(r);
+      /* A peça já foi filtrada pela própria frase na perna: o portão aqui
+         é pulado (a consulta do pedido não tem as palavras da peça). */
+      juntar(r, null);
   }
   /* SEMPRE O ANÚNCIO (Weslei, 02/11: "pesquisei um modelo que tem no
      Mercado Livre e não retornou"). Produto do catálogo sem oferta destacada
      (a maioria das Brastemp lava e seca) entra no fim, sem preço, só com
      "Comparar preço": a comparação acha a loja e gera o link de afiliado. */
-  if (pagina === 0 && achados.length < MINIMO_RESULTADOS) {
+  if (pagina === 0 && comPreco() < MINIMO_RESULTADOS) {
     juntar(
       await buscarNoCatalogo(intencao.buscas, {
         ...opcoes,
@@ -1263,7 +1331,7 @@ export async function buscaGuiada(
      back empty for products with variants (no buy-box winner) while the
      public search has real listings. Priced cards from the public endpoint,
      same shields, only when the page is still short — at most 2 reads. */
-  if (pagina === 0 && achados.length < MINIMO_RESULTADOS) {
+  if (pagina === 0 && comPreco() < MINIMO_RESULTADOS) {
     juntar(
       await buscarNaBuscaPublica(intencao.buscas, {
         precoMin: opcoes.precoMin,
@@ -1271,6 +1339,7 @@ export async function buscaGuiada(
         pisoPreco: opcoes.pisoPreco,
         tipo: tipoDoProduto(q) || null,
         rejeitar: opcoes.rejeitar,
+        consulta: q,
       }).catch(() => []),
     );
   }
@@ -1304,12 +1373,20 @@ export async function buscaGuiada(
         .replace(/\s+/g, " ")
         .trim() || tipo;
     juntar(
-      await buscarNoCatalogo([frase], { ...opcoes, rejeitar, limite: 20, porBusca: 24 }).catch(
-        () => [],
-      ),
+      await buscarNoCatalogo([frase], {
+        ...opcoes,
+        rejeitar,
+        limite: 20,
+        porBusca: 24,
+        /* A régua aqui é a frase SEM a marca: o produto é do mesmo tipo,
+           de outra marca (a marca pedida não vende no ML). */
+        consulta: frase,
+      }).catch(() => []),
+      frase,
     );
-    if (achados.length < MINIMO_RESULTADOS)
-      juntar(await maisVendidosDaCategoria(frase, { ...opcoes, rejeitar }));
+    if (comPreco() < MINIMO_RESULTADOS)
+      /* A perna já filtra (algum termo da frase): o portão E não vale. */
+      juntar(await maisVendidosDaCategoria(frase, { ...opcoes, rejeitar }), null);
     if (achados.length)
       semAMarca = {
         marca,
@@ -1461,6 +1538,11 @@ async function maisVendidosDaCategoria(
     const achados = await emParalelo(ids, 6, async (id) => {
       const p = await mlGet<ProdutoDoCatalogo>(`/products/${id}`).catch(() => null);
       if (!p?.name || pareceFalso(p.name) || opcoes.rejeitar?.(p.name)) return null;
+      /* Régua de relevância (09/12): o mais vendido da categoria só entra
+         se citar ALGUM termo do pedido (OU, não E: a categoria prevista é
+         o sinal principal; a perna completa a página quando o catálogo
+         não tem nada). */
+      if (!algumTermoCasa(p.name, q)) return null;
       const r = await comOferta({ ...p, id }, opcoes);
       return r && { ...r, maisVendido: posicao.get(id) ?? null };
     });

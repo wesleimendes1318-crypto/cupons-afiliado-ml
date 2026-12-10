@@ -50,14 +50,14 @@ export type OrdemBusca =
   | "mais-vendidos"
   | "melhor-avaliados";
 
+/* 09/12 (estudo do ML): a ordenação tem só 3 opções — Mais relevantes
+   (padrão), Menor preço, Maior preço. As outras ordens seguem existindo
+   em `ordenarResultados` para uso programático, mas o seletor não as
+   oferece. */
 export const ORDENS_BUSCA: Array<{ id: OrdemBusca; rotulo: string }> = [
-  { id: "recomendados", rotulo: "Recomendados" },
   { id: "relevancia", rotulo: "Mais relevantes" },
   { id: "menor-preco", rotulo: "Menor preço" },
   { id: "maior-preco", rotulo: "Maior preço" },
-  { id: "economia", rotulo: "Maior economia" },
-  { id: "mais-vendidos", rotulo: "Mais vendidos" },
-  { id: "melhor-avaliados", rotulo: "Melhor avaliados" },
 ];
 
 type Ordenavel = {
@@ -131,7 +131,9 @@ export const ordemInicial = (q: string): OrdemBusca =>
     q.normalize("NFD").replace(/[̀-ͯ]/g, ""),
   )
     ? "menor-preco"
-    : "recomendados";
+    /* 09/12 (estudo do ML): "Mais relevantes" é o padrão; "Recomendados"
+       segue existindo em `ordenarResultados`, sem ser o padrão. */
+    : "relevancia";
 
 /* RECOMENDADOS (Weslei, 02/11: "priorizando os mais baratos e qualidade e
    popularidade, mais caros no final"). Só com o que foi lido, nada
