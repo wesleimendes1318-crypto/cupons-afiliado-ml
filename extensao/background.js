@@ -4536,6 +4536,76 @@ async function atenderPedidos() {
           /* SEMPRE procura (regra do Weslei, 24/09): antes, com mais de 4
              pedidos na fila, a busca era pulada. A busca e do servidor, pela
              API oficial, e nao pesa na conta de afiliado. */
+          const montarAnalise = (nomeTempo) => ({
+            titulo: a.titulo ?? null,
+            /* Aviso da pagina do anuncio (ex.: indisponivel), lido da tela. */
+            aviso: a.aviso || null,
+            preco: a.preco ?? null,
+            vendedor: vendedor ?? null,
+            outraLoja: outra,
+            /* Ate duas lojas, a mais barata primeiro. outraLoja continua
+               existindo (e a primeira desta lista) para telas antigas. */
+            outrasLojas: comDetalhes(outras),
+            /* true = procurei o mesmo produto nas outras lojas. Com outraLoja
+               null, isso quer dizer "procurei e esta e a melhor". Sem isso, a
+               tela mentia por omissao. */
+            procurouOutra: procurouOutra,
+            motivoNaoProcurou: motivoNaoProcurou,
+            /* Para saber, de longe, qual versao atendeu este cliente. */
+            versaoExtensao: chrome.runtime.getManifest().version,
+            tempos: (marcar(nomeTempo), { ...tempos }),
+            /* false = falta ligar "Permitir no modo anonimo" na extensao. */
+            anonima: anonima,
+            /* Para a vitrine do site. */
+            imagem: a.imagem || null,
+            categoria: (a.categorias && a.categorias[0]) || null,
+            categorias: a.categorias || [],
+            referencias: comDetalhes(referencias),
+            /* Nao e o mesmo produto: o site mostra separado, com "muda". */
+            parecidos: comDetalhes(parecidos),
+            freteGratis: freteAqui,
+            /* CEP do cliente e o frete do colado para ele (02/10). */
+            cepDestino: cepDestino,
+            custoFrete: custoFreteAqui,
+            verificacaoIA: verificacaoIA,
+            buscaFora: buscaFora.rodou ? buscaFora
+              : { rodou: false, vistos: 0, motivo: !a.ok ? 'anuncio nao lido' : 'leitura pausada (freio/captcha) e modo anonimo nao permitido' },
+            /* Preenchido quando o produto foi lido mas o SEU link nao saiu.
+               O site usa isso para nao mostrar botao de compra sem etiqueta. */
+            linkFalhou: linkFalhou,
+            linkDe: r && r.link ? linkDe : null,
+            /* Fica gravado quando existiu oferta melhor mas o link de afiliado
+               nao saiu. Sem isto, "nao apareceu alternativa" some no meio de
+               "nao existe alternativa", e sao problemas diferentes. */
+            outraFalhou: outraFalhou,
+            temCupom: !!(cupom && aval && aval.vale),
+            cupom: cupom ? {
+              id: cupom.id, titulo: cupom.desconto, vence: cupom.vence,
+              teto: aval ? aval.teto : null, minimo: aval ? aval.minimo : null,
+              economia: aval ? aval.economia : null,
+              bloqueado: aval ? aval.bloqueado : null
+            } : null,
+            lojaLida: !!(a.nomes && a.nomes.length),
+            /* Loja oficial da marca (selo no site; Weslei, 27/09). */
+            lojaOficial: a.lojaOficial != null ? a.lojaOficial : null,
+            /* MercadoLider do proprio anuncio (platinum/gold/silver; 09/10). */
+            mercadoLider: a.mercadoLider || null,
+            /* Avaliacao das pessoas: { nota, total } lida no anuncio (10/10). */
+            avaliacoes: a.avaliacoes || null,
+            /* Caracteristicas, destaques e descricao do anuncio: botao "Ver
+               detalhes do produto" no site (Weslei, 27/09). */
+            detalhes: a.detalhes || null,
+            /* { cheio, pix, parcelas }: o site mostra "no Pix" e o parcelado. */
+            precos: a.precos || null,
+            /* Envio internacional (01/11): o site soma os tributos lidos e
+               nunca deixa o importado sem custo final vencer o nacional. */
+            internacional: a.envio ? a.envio.internacional : null,
+            paisOrigem: a.envio ? a.envio.paisOrigem : null,
+            tributosEstimados: a.envio ? a.envio.tributosEstimados : null,
+            condicao: a.condicao || null,
+            recusados111: recusados111.length ? recusados111 : null,
+            diagnostico: a.ok ? null : (a.falha || 'nao consegui ler o anuncio')
+          });
           const compararAgora = async () => {
           outra = null; outras = []; outraFalhou = null; recusados111 = [];
           procurouOutra = false; motivoNaoProcurou = null;
@@ -4764,6 +4834,23 @@ async function atenderPedidos() {
                 if (x.custoFrete > 0 && totalAqui != null) return (x.final ?? x.preco) + x.custoFrete <= totalAqui - 0.5;
                 return freteAqui === false;
               }).slice(0, 3);
+            }
+            /* RESPOSTA RÁPIDA 2 (09/12, Weslei: menos de 10 s): a volta 1
+               grava o resultado parcial aqui — anúncio lido + lojas do
+               servidor — ANTES de completar os detalhes, conferir por foto e
+               gerar os links das outras lojas. O cliente vê o resultado na
+               hora e a tela atualiza sozinha quando o resto chegar (segunda
+               escrita no fim desta volta). Só com o anúncio lido e lojas do
+               servidor: sem elas, o parcial seria só o anúncio sem comparação.
+               montarAnalise vive antes de compararAgora de propósito: ela era
+               definida depois do await e não podia ser chamada aqui. */
+            if (volta === 1 && a.ok && apiAchou && !(p.origem === 'teste' && interromperVolta)) {
+              const parcial = montarAnalise('parcial');
+              parcial.completa = false;
+              parcial.final = false;
+              parcial.parcial = true;
+              parcial.linksPendentes = true;
+              await marcarComInsistencia(sincToken, p.id, r.link, r.codigo, null, parcial);
             }
             /* Segunda volta (ou pedido interno, 1.165.3) interrompida por
                cliente novo: resultado descartado; refeito depois. */
@@ -5009,76 +5096,6 @@ async function atenderPedidos() {
              a segunda volta refaz depois do cliente. */
           if (!(p.origem === 'teste' && interromperVolta)) await linksDaRecomendacao();
 
-          const montarAnalise = (nomeTempo) => ({
-            titulo: a.titulo ?? null,
-            /* Aviso da pagina do anuncio (ex.: indisponivel), lido da tela. */
-            aviso: a.aviso || null,
-            preco: a.preco ?? null,
-            vendedor: vendedor ?? null,
-            outraLoja: outra,
-            /* Ate duas lojas, a mais barata primeiro. outraLoja continua
-               existindo (e a primeira desta lista) para telas antigas. */
-            outrasLojas: comDetalhes(outras),
-            /* true = procurei o mesmo produto nas outras lojas. Com outraLoja
-               null, isso quer dizer "procurei e esta e a melhor". Sem isso, a
-               tela mentia por omissao. */
-            procurouOutra: procurouOutra,
-            motivoNaoProcurou: motivoNaoProcurou,
-            /* Para saber, de longe, qual versao atendeu este cliente. */
-            versaoExtensao: chrome.runtime.getManifest().version,
-            tempos: (marcar(nomeTempo), { ...tempos }),
-            /* false = falta ligar "Permitir no modo anonimo" na extensao. */
-            anonima: anonima,
-            /* Para a vitrine do site. */
-            imagem: a.imagem || null,
-            categoria: (a.categorias && a.categorias[0]) || null,
-            categorias: a.categorias || [],
-            referencias: comDetalhes(referencias),
-            /* Nao e o mesmo produto: o site mostra separado, com "muda". */
-            parecidos: comDetalhes(parecidos),
-            freteGratis: freteAqui,
-            /* CEP do cliente e o frete do colado para ele (02/10). */
-            cepDestino: cepDestino,
-            custoFrete: custoFreteAqui,
-            verificacaoIA: verificacaoIA,
-            buscaFora: buscaFora.rodou ? buscaFora
-              : { rodou: false, vistos: 0, motivo: !a.ok ? 'anuncio nao lido' : 'leitura pausada (freio/captcha) e modo anonimo nao permitido' },
-            /* Preenchido quando o produto foi lido mas o SEU link nao saiu.
-               O site usa isso para nao mostrar botao de compra sem etiqueta. */
-            linkFalhou: linkFalhou,
-            linkDe: r && r.link ? linkDe : null,
-            /* Fica gravado quando existiu oferta melhor mas o link de afiliado
-               nao saiu. Sem isto, "nao apareceu alternativa" some no meio de
-               "nao existe alternativa", e sao problemas diferentes. */
-            outraFalhou: outraFalhou,
-            temCupom: !!(cupom && aval && aval.vale),
-            cupom: cupom ? {
-              id: cupom.id, titulo: cupom.desconto, vence: cupom.vence,
-              teto: aval ? aval.teto : null, minimo: aval ? aval.minimo : null,
-              economia: aval ? aval.economia : null,
-              bloqueado: aval ? aval.bloqueado : null
-            } : null,
-            lojaLida: !!(a.nomes && a.nomes.length),
-            /* Loja oficial da marca (selo no site; Weslei, 27/09). */
-            lojaOficial: a.lojaOficial != null ? a.lojaOficial : null,
-            /* MercadoLider do proprio anuncio (platinum/gold/silver; 09/10). */
-            mercadoLider: a.mercadoLider || null,
-            /* Avaliacao das pessoas: { nota, total } lida no anuncio (10/10). */
-            avaliacoes: a.avaliacoes || null,
-            /* Caracteristicas, destaques e descricao do anuncio: botao "Ver
-               detalhes do produto" no site (Weslei, 27/09). */
-            detalhes: a.detalhes || null,
-            /* { cheio, pix, parcelas }: o site mostra "no Pix" e o parcelado. */
-            precos: a.precos || null,
-            /* Envio internacional (01/11): o site soma os tributos lidos e
-               nunca deixa o importado sem custo final vencer o nacional. */
-            internacional: a.envio ? a.envio.internacional : null,
-            paisOrigem: a.envio ? a.envio.paisOrigem : null,
-            tributosEstimados: a.envio ? a.envio.tributosEstimados : null,
-            condicao: a.condicao || null,
-            recusados111: recusados111.length ? recusados111 : null,
-            diagnostico: a.ok ? null : (a.falha || 'nao consegui ler o anuncio')
-          });
           /* ANALISE COMPLETA (regra do Weslei, 25/09: enquanto nao achar opcao
              mais barata ou nao tiver a analise completa, nao desapontar o
              cliente). Completa = achou loja mais barata com link, ou a busca
