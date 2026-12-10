@@ -727,7 +727,28 @@ export function ResultadosDaBusca({
             !carregando &&
             anuncios?.estado !== "buscando" &&
             !(anuncios && !anuncios.itens.length) && (
-              <p className="mt-3 rounded-2xl bg-[#f5f5f7] px-4 py-3 text-sm">{semResultado}</p>
+              <>
+                <p className="mt-3 rounded-2xl bg-[#f5f5f7] px-4 py-3 text-sm">{semResultado}</p>
+                {/* 09/12 (ML inspiração, sem o enchimento): nada casou com o
+                    pedido → vazio com sugestões de termos próximos, clicáveis. */}
+                {(resposta?.sugestoes?.length ?? 0) > 0 && buscarTermo && (
+                  <p className="mt-3 rounded-2xl bg-[#f5f5f7] px-4 py-3 text-sm">
+                    Você quis dizer:{" "}
+                    {resposta!.sugestoes!.map((s, k) => (
+                      <span key={s}>
+                        {k > 0 && " · "}
+                        <button
+                          type="button"
+                          onClick={() => buscarTermo?.(s)}
+                          className="font-semibold text-[#0058b0] underline-offset-2 hover:underline"
+                        >
+                          {s}
+                        </button>
+                      </span>
+                    ))}
+                  </p>
+                )}
+              </>
             )
           ) : (
             <>

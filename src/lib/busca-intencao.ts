@@ -324,10 +324,17 @@ const TIPOS_ESTRITOS: Record<string, string[]> = {
   copo: ["copo"],
 };
 
-/** Synonyms of the strict type the request names, or null (no strict type). */
-function tipoEstrito(tipo: string): string[] | null {
+/** Synonyms of the strict type the request names, or null (no strict type).
+    Vale nos dois sentidos: "geladeira" traz ["geladeira", "refrigerador",
+    "frigobar"] e "refrigerador" traz o mesmo grupo (09/12, régua de
+    relevância: sinônimo óbvio do catálogo casa com o pedido). */
+export function sinonimosDoTipo(tipo: string): string[] | null {
   const palavra = normalizar(tipo).split(" ")[0] ?? "";
-  return TIPOS_ESTRITOS[palavra] ?? TIPOS_ESTRITOS[singular(palavra)] ?? null;
+  const direto = TIPOS_ESTRITOS[palavra] ?? TIPOS_ESTRITOS[singular(palavra)] ?? null;
+  if (direto) return direto;
+  for (const grupo of Object.values(TIPOS_ESTRITOS))
+    if (grupo.includes(palavra)) return grupo;
+  return null;
 }
 
 /** The phrase asks for footwear (its strict type is a footwear word). */
@@ -346,7 +353,7 @@ const RE_COMIDA =
 /** The request names a strict type and the title has none of its names. */
 export function semOTipoPedido(nome: string, tipo: string, consulta: string): boolean {
   if (regraDoAparelho(consulta)) return false;
-  const sinonimos = tipoEstrito(tipo);
+  const sinonimos = sinonimosDoTipo(tipo);
   return !!sinonimos && !sinonimos.some((s) => nomeTemOTipo(nome, s));
 }
 
@@ -560,7 +567,7 @@ export function marcaTravada(intencao: IntencaoDoFiltro, consulta: string): stri
 /** Strict type named in the phrase ("camiseta"), or null. */
 export const tipoEstritoDaFrase = (q: string) => {
   const t = extrairTipoEMarca(q).tipo;
-  return t && tipoEstrito(t) ? t : null;
+  return t && sinonimosDoTipo(t) ? t : null;
 };
 
 /** O título mostra outro produto? (termo negativo do modelo, do tipo ou
@@ -595,7 +602,7 @@ export function foraDaIntencao(
   /* A free word read as the type ("insider") gives way to the known type. */
   const lido = intencao.tipoProduto ?? daFrase.tipo ?? "";
   const tipo =
-    !tipoEstrito(lido) && daFrase.tipo && tipoEstrito(daFrase.tipo) ? daFrase.tipo : lido;
+    !sinonimosDoTipo(lido) && daFrase.tipo && sinonimosDoTipo(daFrase.tipo) ? daFrase.tipo : lido;
   if (tipoUsadoComoDetalhe(nome, tipo, consulta)) return true;
   if (semOTipoPedido(nome, tipo, consulta)) return true;
   const t = ` ${normalizar(nome)} `;
@@ -622,7 +629,7 @@ export function foraDaIntencao(
        pieces; 08/11: neither does any strict type or clothing request. */
     ...(!BUSCA_INFANTIL.test(pedido) &&
     (/\b(feminin[oa]s?|masculin[oa]s?|adult[oa]s?|mulher|homem)\b/.test(pedido) ||
-      tipoEstrito(tipo) ||
+      sinonimosDoTipo(tipo) ||
       PECAS_DE_ROUPA.has(singular(normalizar(tipo).split(" ")[0] ?? "")))
       ? NEGATIVOS_INFANTIS
       : []),

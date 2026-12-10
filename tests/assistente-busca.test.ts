@@ -70,8 +70,8 @@ describe("assistente de compra depois da busca", () => {
 });
 
 describe("ordem recomendada da busca", () => {
-  test("padrão é Recomendados (menor preço se pediu barato)", () => {
-    expect(ordemInicial("geladeira frost free")).toBe("recomendados");
+  test("padrão é Mais relevantes (menor preço se pediu barato)", () => {
+    expect(ordemInicial("geladeira frost free")).toBe("relevancia");
     expect(ordemInicial("geladeira barata")).toBe("menor-preco");
   });
 

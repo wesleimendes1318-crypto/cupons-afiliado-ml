@@ -1,5 +1,6 @@
 import { guardarNoAcervo } from "@/lib/acervo";
 import { comPrecosDoRobo, refazerCache, soComPreco } from "@/lib/precos-robo";
+import { sugerirTermos } from "@/lib/relevancia-busca";
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 
@@ -119,7 +120,9 @@ export const Route = createFileRoute("/api/public/buscar")({
         const termo = modoProduto ? entrada.q : corrigirBusca(entrada.q);
         const pagina = entrada.pagina ?? 0;
         /* Key version bump drops answers cached before a filter change (v29, 11/11: typo tolerance and hybrid stock). */
-        const chave1 = `v33|${modoProduto ? "produto" : no ? `no:${no.slug}` : contexto}|${normalizarBusca(termo)}`;
+        /* 09/12 (régua de relevância): a chave sobe para v35 — respostas
+           guardadas antes do portão podem trazer produto sem relação. */
+        const chave1 = `v35|${modoProduto ? "produto" : no ? `no:${no.slug}` : contexto}|${normalizarBusca(termo)}`;
         const chave = pagina
           ? `${chave1}|p${pagina}|c${entrada.cursor ?? ""}|n${(entrada.vistos ?? []).length}`
           : chave1;
@@ -333,7 +336,15 @@ export const Route = createFileRoute("/api/public/buscar")({
           gravarMemoria(chave, resposta);
           /* Robot prices join at serve time (cached answers stay raw, so a
              price is never older than PRECO_ROBO_HORAS). */
-          return { corpo: await comPrecosDoRobo(db, resposta), status: 200 };
+          const servida = await comPrecosDoRobo(db, resposta);
+          /* 09/12 (ML inspiração, sem o enchimento): nada casou com o
+             pedido → vazio com sugestões de termos próximos, nunca
+             genéricos sem relação. */
+          if (pagina === 0 && servida.resultados.length === 0) {
+            const sugestoes = sugerirTermos(termo);
+            if (sugestoes.length) servida.sugestoes = sugestoes;
+          }
+          return { corpo: servida, status: 200 };
         };
 
         /* TWO STAGES (Weslei, 06/11: "3-6 s esperando"): the interpretation
