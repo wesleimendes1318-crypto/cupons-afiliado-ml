@@ -84,7 +84,7 @@ export const Route = createFileRoute("/api/public/jobs/garimpar-acervo")({
               marca: null,
               modelo: null,
             },
-            { variantes: data.variantes ?? [], excluir: [], cursor: data.cursor },
+            { variantes: data.variantes ?? [], excluir: [], cursor: data.cursor, db },
           );
           const bons = r.resultados.filter((x) => cabeNaFaixa(x, min, max, data.frete_a_calcular));
           await guardarNoAcervo(db, data.termo, bons);

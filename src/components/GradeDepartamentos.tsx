@@ -1,8 +1,9 @@
 /* EXPLORE POR CATEGORIA NA HOME (Weslei, 27/10: vitrine com critério
    objetivo). Os departamentos da árvore em ordem de quantos produtos têm
-   agora (em_alta_contagem_nos), os 10 maiores; departamento vazio não
-   aparece. Enquanto a contagem não chega, a ordem da árvore. Brinquedos
-   abre a página própria (/brinquedos, por idade). */
+   agora (em_alta_contagem_viva, 09/12: ids do catálogo por nó, sem a janela
+   de 3 dias do índice parado — a página resolve ao vivo), os 10 maiores;
+   departamento vazio não aparece. Enquanto a contagem não chega, a ordem
+   da árvore. Brinquedos abre a página própria (/brinquedos, por idade). */
 import { useEffect, useState } from "react";
 
 import { CartaoCategoria } from "@/components/CartaoCategoria";
@@ -14,7 +15,7 @@ const MAXIMO = 10;
 export function GradeDepartamentos() {
   const [contagem, setContagem] = useState<Record<string, number> | null>(null);
   useEffect(() => {
-    void supabase.rpc("em_alta_contagem_nos" as never).then(({ data }) => {
+    void supabase.rpc("em_alta_contagem_viva" as never).then(({ data }) => {
       if (Array.isArray(data))
         setContagem(
           Object.fromEntries(

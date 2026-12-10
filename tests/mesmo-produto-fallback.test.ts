@@ -1,4 +1,21 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, mock, test } from "bun:test";
+
+/* Pin the stored-price read to empty rows. bun's mock.module is process-wide,
+   so the supabaseAdmin stub of busca-modernizacao-completa.test.ts leaks into
+   this file in a full `bun test` run and its leftover rows (MLB408, R$49)
+   would otherwise show up here as stored prices. These tests assert the
+   buy-box + public-search legs only, so the stored leg must be empty, never
+   order-dependent. */
+mock.module("@/integrations/supabase/client.server", () => ({
+  supabaseAdmin: {
+    from: () => {
+      const q: Record<string, unknown> = {};
+      for (const m of ["select", "eq", "gte", "limit"]) q[m] = () => q;
+      q.then = (ok: (v: unknown) => void) => ok({ data: [] });
+      return q;
+    },
+  },
+}));
 
 import { candidatosDaAlternativa } from "../src/lib/mesmo-produto";
 

@@ -34,7 +34,7 @@ export const Route = createFileRoute("/categorias/$slug")({
     if (!no) throw notFound();
     let contagem: Record<string, number> | null = null;
     try {
-      const { data } = await supabase.rpc("em_alta_contagem_nos" as never);
+      const { data } = await supabase.rpc("em_alta_contagem_viva" as never);
       if (Array.isArray(data))
         contagem = Object.fromEntries(
           (data as Array<{ categoria_no: string; total: number }>).map((r) => [
