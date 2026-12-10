@@ -178,6 +178,18 @@ export function normalizarBusca(q: string) {
     .slice(0, 120);
 }
 
+/** 10/12 (categorias zeradas): a consulta de nó da página de categoria pede
+    os produtos do nó pelo nome de exibição ("Roupas e agasalhos", "Pet
+    shop"). Esse nome não é uma consulta por texto: nenhum título de camiseta
+    traz "roupas" e "agasalhos" juntos, e "shop" quase nunca aparece em
+    título de produto pet. O portão E do #212 não vale aqui; valem o tipo e
+    o domínio da perna e o filtro de departamento da rota. Busca digitada
+    pelo visitante nunca é consulta de nó (não traz o nome do nó). */
+export function ehConsultaDeNo(q: string, nomeNo: string | null | undefined): boolean {
+  if (!nomeNo) return false;
+  return normalizar(q) === normalizar(nomeNo);
+}
+
 /* VELOCIDADE (Weslei, 02/11: "Garanta agilidade quando a busca é por
    texto"): a heurística local sai na hora e a interpretação remota tem no
    máximo 3,5 s; passou disso, vale a heurística. */
@@ -882,8 +894,9 @@ export function filtrarEstoque(
     rejeitar?: (nome: string) => boolean;
     dominios?: Set<string> | null;
     /** Régua de relevância (09/12): a linha só entra se o nome casar com
-        TODOS os termos significativos desta consulta. */
-    consulta?: string;
+        TODOS os termos significativos desta consulta. `undefined` (10/12,
+        consulta de nó) pula o portão: valem tipo e domínio. */
+    consulta?: string | undefined;
   },
 ): ResultadoBusca[] {
   const tipos = [...new Set(buscas.map((b) => tipoDoProduto(b)).filter(Boolean))] as string[];
@@ -1027,6 +1040,10 @@ export async function buscaGuiada(
         fallback cannot read the best-seller seeds, so the page stays short. */
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     db?: any;
+    /** 10/12 (categorias zeradas): a rota marca a consulta de nó da página
+        de categoria (q é o nome de exibição do nó). O portão E do #212 não
+        se aplica: valem tipo, domínio e departamento. */
+    consultaNo?: boolean;
   } = {},
 ) {
   /* 11/11 ("air fayer mondial"): a mistyped type or brand is read as the real
@@ -1120,8 +1137,11 @@ export async function buscaGuiada(
     contagem,
     /* Régua de relevância (09/12): todas as pernas que usam `opcoes` só
        aceitam o produto que casa com TODOS os termos significativos do
-       pedido (a perna sem marca sobrescreve com a frase sem a marca). */
-    consulta: q,
+       pedido (a perna sem marca sobrescreve com a frase sem a marca).
+       10/12 (categorias zeradas): na consulta de nó o nome de exibição não
+       é o pedido — o portão E não vale; tipo, domínio e o filtro de
+       departamento da rota continuam valendo. */
+    consulta: anterior.consultaNo ? undefined : q,
   };
   const excluir = new Set(anterior.excluir ?? []);
   let achados: ResultadoBusca[] = [];
@@ -1131,7 +1151,7 @@ export async function buscaGuiada(
      quando tem 20 com preço. */
   const comPreco = () => achados.filter((r) => r.preco != null && r.preco > 0).length;
   /* PELO MENOS 20 SEMPRE (Weslei, 02/11). */
-  const juntar = (novos: ResultadoBusca[], consulta: string | null = q) => {
+  const juntar = (novos: ResultadoBusca[], consulta: string | null = anterior.consultaNo ? null : q) => {
     const porProduto = new Map(achados.map((r, k) => [r.produto, k]));
     const entrada: ResultadoBusca[] = [];
     for (const n of novos) {
@@ -1339,7 +1359,9 @@ export async function buscaGuiada(
         pisoPreco: opcoes.pisoPreco,
         tipo: tipoDoProduto(q) || null,
         rejeitar: opcoes.rejeitar,
-        consulta: q,
+        /* 10/12 (categorias zeradas): na consulta de nó o nome de exibição
+           não é o pedido — o portão E não vale aqui. */
+        consulta: anterior.consultaNo ? undefined : q,
       }).catch(() => []),
     );
   }

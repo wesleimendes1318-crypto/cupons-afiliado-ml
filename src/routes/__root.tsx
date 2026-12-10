@@ -51,6 +51,24 @@ function NotFoundComponent() {
   );
 }
 
+function PendingComponent() {
+  /* 10/12 (navegação SPA): sem isto o roteador mantém a página anterior
+     renderizada enquanto os loaders da nova rota estão pendentes — na
+     verificação ao vivo, ir de Planejadores para Meus preços (e voltar ao
+     índice /categorias) deixava o conteúdo antigo na tela até recarregar.
+     Com o componente, uma navegação lenta mostra "Carregando…" em vez do
+     conteúdo de outra página. */
+  return (
+    <div
+      className="flex min-h-[60vh] items-center justify-center bg-background px-4"
+      role="status"
+      aria-label="Carregando página"
+    >
+      <p className="text-sm text-muted-foreground">Carregando…</p>
+    </div>
+  );
+}
+
 function ErrorComponent({ error, reset }: import("@tanstack/react-router").ErrorComponentProps) {
   console.error(error);
   const router = useRouter();
@@ -178,6 +196,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
   shellComponent: RootShell,
   component: RootComponent,
+  pendingComponent: PendingComponent,
   notFoundComponent: NotFoundComponent,
   errorComponent: ErrorComponent,
 });

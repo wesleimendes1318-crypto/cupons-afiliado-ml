@@ -7,6 +7,7 @@ import { z } from "zod";
 import {
   buscaGuiada,
   buscarMesmoProduto,
+  ehConsultaDeNo,
   normalizarBusca,
   type RespostaBusca,
 } from "@/lib/busca-guiada";
@@ -116,6 +117,10 @@ export const Route = createFileRoute("/api/public/buscar")({
           ? `categoria ${no.caminho.map((s) => NOS[s]!.nome).join(" > ")}; busque so produtos dessa categoria`
           : CONTEXTOS[contexto];
         const modoProduto = entrada.modo === "produto";
+        /* 10/12 (categorias zeradas): a página de categoria pede os produtos
+           do nó pelo nome de exibição — o portão E do #212 não vale para
+           essa consulta (o nome do nó não aparece nos títulos). */
+        const consultaNo = ehConsultaDeNo(entrada.q, no?.nome);
         /* 11/11: typos fixed once ("air fayer" = "air fryer"); a product title is kept as is. */
         const termo = modoProduto ? entrada.q : corrigirBusca(entrada.q);
         const pagina = entrada.pagina ?? 0;
@@ -198,8 +203,9 @@ export const Route = createFileRoute("/api/public/buscar")({
                       ],
                       cursor: entrada.cursor,
                       db,
+                      consultaNo,
                     }
-                  : { excluir: entrada.vistos ?? [], cursor: entrada.cursor, db },
+                  : { excluir: entrada.vistos ?? [], cursor: entrada.cursor, db, consultaNo },
               );
             }
           } catch {
