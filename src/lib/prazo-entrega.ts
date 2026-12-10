@@ -274,6 +274,29 @@ export function textoDaEntrega(
   };
 }
 
+/** Versão curta do mesmo texto, para a pílula do cartão (09/12, redesign
+    limpo: "Frete grátis · chega amanhã, 10/12" não cabe na coluna estreita
+    e era cortado no meio — "Frete grátis · chega amanh..."). Sem a data
+    no "amanhã" e sem o dia da semana no "até": no máximo 24 caracteres,
+    cabe numa linha da grade de 2 colunas no celular. */
+export function textoCurtoDaEntrega(
+  r: ResumoEntrega,
+  agora: Date = new Date(),
+): { texto: string; rapida: boolean } {
+  const hoje = obterHojeBrasilia(agora);
+  const [, m, d] = r.chega_ate.split("-");
+  const base =
+    r.chega_ate <= hoje
+      ? "hoje"
+      : r.chega_ate === somarDias(hoje, 1)
+        ? "amanhã"
+        : `até ${d}/${m}`;
+  return {
+    texto: r.frete_gratis ? `Frete grátis · ${base}` : `Chega ${base}`,
+    rapida: r.chega_ate <= somarDias(hoje, 1),
+  };
+}
+
 /** Véspera de Natal deste ano, só de 01/11 até o próprio dia 24/12. */
 export function obterNatalBrasilia(agora: Date = new Date()): string | null {
   const hoje = obterHojeBrasilia(agora);

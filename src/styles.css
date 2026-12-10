@@ -736,19 +736,21 @@
 }
 
 /* BOTAO QUE PASSA SEGURANCA (Weslei, 27/09): nada de pulsar. Um brilho
-   verde que respira devagar e um reflexo de luz que atravessa o botao de vez
-   em quando, como um selo. Desliga com prefers-reduced-motion. */
+   azul que respira devagar e um reflexo de luz que atravessa o botao de vez
+   em quando, como um selo. Desliga com prefers-reduced-motion.
+   09/12 (redesign limpo): o brilho era verde; o botão de compra agora é o
+   azul da identidade, e o brilho acompanha a cor do botão. */
 @keyframes botao-seguro-respira {
   0%,
   100% {
     box-shadow:
-      0 0 0 0 color-mix(in oklab, var(--success) 0%, transparent),
-      0 4px 14px -6px color-mix(in oklab, var(--success) 45%, transparent);
+      0 0 0 0 color-mix(in oklab, var(--ml-blue) 0%, transparent),
+      0 4px 14px -6px color-mix(in oklab, var(--ml-blue) 45%, transparent);
   }
   50% {
     box-shadow:
-      0 0 0 4px color-mix(in oklab, var(--success) 16%, transparent),
-      0 8px 22px -6px color-mix(in oklab, var(--success) 60%, transparent);
+      0 0 0 4px color-mix(in oklab, var(--ml-blue) 16%, transparent),
+      0 8px 22px -6px color-mix(in oklab, var(--ml-blue) 60%, transparent);
   }
 }
 
@@ -1278,11 +1280,12 @@ details.abertura-nativa[open] > summary .seta-abertura {
   }
 }
 
-/* Botão "Comprar com segurança" (27/10): brilho verde sutil, sem animação. */
+/* Botão "Comprar com segurança" (27/10): brilho azul sutil, sem animação.
+   09/12 (redesign limpo): era verde; acompanha a cor do botão. */
 .botao-seguro {
   box-shadow:
-    0 0 0 3px rgba(22, 163, 74, 0.12),
-    0 4px 14px -6px rgba(22, 163, 74, 0.55);
+    0 0 0 3px rgba(0, 113, 227, 0.12),
+    0 4px 14px -6px rgba(0, 113, 227, 0.55);
 }
 
 /* "Como funciona" (27/10): os 3 passos sobem em cascata 1x ao abrir, com pulso
@@ -1691,14 +1694,15 @@ dialog.menu-gaveta[open]::backdrop {
   box-shadow: 0 4px 10px -4px rgb(117 71 232 / 0.5);
 }
 
-/* Botão principal: tinta escura sólida com reflexo no mouse. */
+/* Botão principal: azul da identidade (#0071e3), mesma cor da ação em
+   toda a tela (09/12, redesign limpo: antes era azul-marinho escuro). */
 .botao-cta {
   position: relative;
   overflow: hidden;
-  background: #1d1240;
+  background: #0071e3;
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.18),
-    0 8px 20px -10px rgb(29 18 64 / 0.7);
+    0 8px 20px -10px rgb(0 113 227 / 0.7);
   transition:
     transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1),
     box-shadow 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -1706,7 +1710,7 @@ dialog.menu-gaveta[open]::backdrop {
 .botao-cta:hover {
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.22),
-    0 12px 26px -10px rgb(59 42 143 / 0.8);
+    0 12px 26px -10px rgb(0 99 200 / 0.8);
 }
 .botao-cta:active {
   transform: scale(0.98);
@@ -1730,5 +1734,5 @@ dialog.menu-gaveta[open]::backdrop {
   }
 }
 .dark .botao-cta {
-  background: #5b3fd6;
+  background: #0a84ff;
 }

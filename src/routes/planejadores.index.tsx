@@ -55,7 +55,7 @@ function Hub() {
               {
                 to: "/favoritos",
                 Icone: Heart,
-                cor: "#ff2d55",
+                cor: "#0071e3",
                 titulo: "Lista de desejos",
                 texto: "Guarde o que você quer e mande a lista no WhatsApp.",
               },

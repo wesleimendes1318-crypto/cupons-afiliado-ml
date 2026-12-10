@@ -502,7 +502,7 @@ function Cartao({ i, trilho = false, menorTotal = null }: { i: ItemVitrine; tril
             loja com frete grátis confirmado ou o próprio anúncio), com o
             preço de quando foi comparado ("visto em"); "Comparar preço"
             compara de novo na hora (25/10: mesmo rodapé em todo cartão,
-            BotoesCartao). Detalhes fica numa linha discreta abaixo. */}
+            BotoesCartao). Detalhes abre tocando na foto. */}
         <div className="mt-auto flex flex-col gap-1.5 pt-2.5">
           {ehLinkDeAfiliado(destino) ? (
             <ComprarComSeguranca link={destino} origem="vitrine" />
@@ -520,19 +520,8 @@ function Cartao({ i, trilho = false, menorTotal = null }: { i: ItemVitrine; tril
           {(i.url_produto || destino) && (
             <LinhaComparar url={i.url_produto ?? destino ?? ""} titulo={i.titulo} />
           )}
-          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
-            <VerDetalhesVitrine
-              chave={i.chave}
-              titulo={i.titulo}
-              imagem={i.imagem}
-              preco={preco}
-              link={destino}
-              vistoEm={i.visto_em}
-              urlProduto={i.url_produto}
-              rotulo="Detalhes"
-              className="min-h-7"
-            />
-          </div>
+          {/* Sem link "Detalhes" (09/12, redesign limpo): a foto já abre
+              fotos e detalhes — o link era uma terceira ação empilhada. */}
         </div>
       </div>
     </li>

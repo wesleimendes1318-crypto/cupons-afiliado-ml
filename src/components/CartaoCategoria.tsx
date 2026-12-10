@@ -98,7 +98,7 @@ export function CartaoCategoria({
           ) : null}
         </span>
         <ChevronRight
-          className="size-4 shrink-0 text-[#7547E8] transition group-hover:translate-x-0.5"
+          className="size-4 shrink-0 text-[#0071e3] transition group-hover:translate-x-0.5"
           aria-hidden="true"
         />
       </span>

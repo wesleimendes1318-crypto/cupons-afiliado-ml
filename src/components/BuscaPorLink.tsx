@@ -1874,7 +1874,7 @@ export default function BuscaPorLink({
               onClick={() => void colarDaAreaDeTransferencia()}
               disabled={carregando}
               title="No computador, Ctrl+V em qualquer lugar da página também compara"
-              className="absolute right-1.5 top-1/2 inline-flex h-8 -translate-y-1/2 items-center gap-1.5 rounded-full bg-[#7547E8] px-3 text-xs font-bold text-white shadow-sm transition hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0071e3] disabled:opacity-60"
+              className="absolute right-1.5 top-1/2 inline-flex h-8 -translate-y-1/2 items-center gap-1.5 rounded-full bg-[#0071e3] px-3 text-xs font-bold text-white shadow-sm transition hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0071e3] disabled:opacity-60"
             >
               <ClipboardPaste className="size-3.5" aria-hidden="true" />
               Colar
@@ -2476,7 +2476,7 @@ function CodigoNaHora({
             abrir();
           }}
           disabled={redirecionando}
-          className="mt-2 w-full rounded-md bg-success py-2.5 text-sm font-bold text-white transition-colors hover:brightness-95"
+          className="mt-2 w-full rounded-md bg-[#0071e3] py-2.5 text-sm font-bold text-white transition-colors hover:brightness-95"
         >
           {redirecionando ? "Copiado! Abrindo o produto..." : "Copiar e abrir o produto"}
         </button>
@@ -2487,7 +2487,7 @@ function CodigoNaHora({
               mensagemProduto({ titulo, vendedor, cupom, codigo, link: destino }),
             )
           }
-          className="mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-md border border-success px-3 py-2 text-sm font-bold text-success transition-colors hover:bg-success/10"
+          className="mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-md border border-[#0071e3]/60 px-3 py-2 text-sm font-bold text-[#0058b0] transition-colors hover:bg-[#0071e3]/10"
         >
           <Share2 className="size-4" aria-hidden="true" />
           Compartilhar cupom no WhatsApp
@@ -2502,7 +2502,7 @@ function CodigoNaHora({
         type="button"
         onClick={() => void pedir("abrir")}
         disabled={fase === "gerando"}
-        className="w-full rounded-md bg-success py-2.5 text-sm font-bold text-white transition-colors hover:brightness-95 disabled:opacity-70"
+        className="w-full rounded-md bg-[#0071e3] py-2.5 text-sm font-bold text-white transition-colors hover:brightness-95 disabled:opacity-70"
       >
         {fase === "gerando" ? (
           <span className="flex items-center justify-center gap-2">
@@ -2517,7 +2517,7 @@ function CodigoNaHora({
         type="button"
         onClick={() => void pedir("compartilhar")}
         disabled={fase === "gerando"}
-        className="mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-md border border-success px-3 py-2 text-sm font-bold text-success transition-colors hover:bg-success/10 disabled:opacity-60"
+        className="mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-md border border-[#0071e3]/60 px-3 py-2 text-sm font-bold text-[#0058b0] transition-colors hover:bg-[#0071e3]/10 disabled:opacity-60"
       >
         {fase === "gerando" && acao.current === "compartilhar" ? (
           <LoaderCircle className="animate-giro-calmo size-4" aria-hidden="true" />
@@ -4175,7 +4175,7 @@ function VereditoEconomia({
               href={oferta.link as string}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex w-full items-center justify-center gap-1.5 rounded-full bg-success py-3.5 animate-botao-destaque text-center text-base font-bold text-white shadow-sm transition duration-200 hover:brightness-95 active:scale-[0.99] motion-reduce:transition-none"
+              className="flex w-full items-center justify-center gap-1.5 rounded-full bg-[#0071e3] py-3.5 animate-botao-destaque text-center text-base font-bold text-white shadow-sm transition duration-200 hover:brightness-95 active:scale-[0.99] motion-reduce:transition-none"
             >
               <ShieldCheck className="size-4" aria-hidden="true" />
               {textoDoBotao(dispositivo, "Comprar com segurança").replace(" pelo app", " no app")}
@@ -4186,7 +4186,7 @@ function VereditoEconomia({
           <button
             type="button"
             onClick={irParaRecomendacao}
-            className="w-full rounded-full border border-success/60 bg-white py-3 text-sm font-bold text-success transition-colors hover:bg-success/5 dark:bg-transparent"
+            className="w-full rounded-full border border-[#0071e3]/60 bg-white py-3 text-sm font-bold text-[#0058b0] transition-colors hover:bg-[#0071e3]/5 dark:bg-transparent"
           >
             Ver minha recomendação
           </button>
@@ -4366,7 +4366,7 @@ function MelhorOpcao({
           rel="noopener noreferrer"
           className={
             (semAnimacao ? "" : "animate-botao-destaque ") +
-            "mt-2 block w-full rounded-md bg-success py-2.5 text-center text-sm font-bold text-white transition-colors hover:brightness-95"
+            "mt-2 block w-full rounded-md bg-[#0071e3] py-2.5 text-center text-sm font-bold text-white transition-colors hover:brightness-95"
           }
         >
           <ShieldCheck className="mr-1.5 inline size-4 align-[-3px]" aria-hidden="true" />
@@ -4650,9 +4650,9 @@ export function VerNaLoja({
   tabIndex?: number;
 }) {
   const classeCartao =
-    "inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-success py-1.5 text-xs font-bold text-white transition hover:brightness-95 active:scale-[0.98] disabled:opacity-60";
+    "inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-[#0071e3] py-1.5 text-xs font-bold text-white transition hover:brightness-95 active:scale-[0.98] disabled:opacity-60";
   const classePilula =
-    "inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-[#15803d] px-4 text-center text-[13px] font-bold leading-tight text-white active:scale-[0.98] disabled:opacity-60";
+    "inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-[#0071e3] px-4 text-center text-[13px] font-bold leading-tight text-white active:scale-[0.98] disabled:opacity-60";
   /* Botão pequeno (lista de lojas, parecidos, lado a lado): a mesma pílula
      "Comprar" das linhas com link pronto (23/10; antes "Abrir"). */
   const classePequena =
@@ -4757,7 +4757,7 @@ export function VerNaLoja({
             : cartao
               ? classeCartao
               : grande
-                ? "botao-seguro inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-success py-2.5 text-center text-sm font-bold text-white hover:brightness-95"
+                ? "botao-seguro inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-[#0071e3] py-2.5 text-center text-sm font-bold text-white hover:brightness-95"
                 : classePequena + " border-ml-blue/60 bg-card text-ml-blue hover:bg-ml-blue/5"
         }
       >
@@ -4785,7 +4785,7 @@ export function VerNaLoja({
               : cartao
                 ? classeCartao
                 : grande
-                  ? "botao-seguro inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-success py-2.5 text-center text-sm font-bold text-white hover:brightness-95"
+                  ? "botao-seguro inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-[#0071e3] py-2.5 text-center text-sm font-bold text-white hover:brightness-95"
                   : classePequena + " border-ml-blue bg-ml-blue text-white hover:brightness-110"
           }
         >
@@ -4816,7 +4816,7 @@ export function VerNaLoja({
               : cartao
                 ? classeCartao
                 : grande
-                  ? "botao-seguro inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-success py-2.5 text-center text-sm font-bold text-white hover:brightness-95"
+                  ? "botao-seguro inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-[#0071e3] py-2.5 text-center text-sm font-bold text-white hover:brightness-95"
                   : classePequena + " border-ml-blue bg-ml-blue text-white hover:brightness-110"
           }
         >
@@ -4844,7 +4844,7 @@ export function VerNaLoja({
           : cartao
             ? classeCartao
             : grande
-              ? "botao-seguro inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-success py-2.5 text-center text-sm font-bold text-white hover:brightness-95 disabled:opacity-60"
+              ? "botao-seguro inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-[#0071e3] py-2.5 text-center text-sm font-bold text-white hover:brightness-95 disabled:opacity-60"
               : classePequena +
                 " border-ml-blue/60 bg-card text-ml-blue hover:bg-ml-blue/5 disabled:opacity-60"
       }
@@ -5087,7 +5087,7 @@ function GavetaDaOferta({
             href={oferta.link}
             target="_blank"
             rel="noopener noreferrer"
-            className="mt-4 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-full border border-success/70 bg-card text-sm font-bold text-success hover:bg-success/5"
+            className="mt-4 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-full border border-[#0071e3]/70 bg-card text-sm font-bold text-[#0058b0] hover:bg-[#0071e3]/5"
           >
             <ShieldCheck className="size-4" aria-hidden="true" /> Comprar com segurança
           </a>
@@ -5414,7 +5414,7 @@ function MelhorAlternativa({
                 href={p.link}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="mt-3 block w-full rounded-full border-2 border-success bg-card py-2.5 text-center text-sm font-bold text-success transition-colors hover:bg-success/5"
+                className="mt-3 block w-full rounded-full border-2 border-[#0071e3] bg-card py-2.5 text-center text-sm font-bold text-[#0058b0] transition-colors hover:bg-[#0071e3]/5"
               >
                 <ShieldCheck className="mr-1.5 inline size-4 align-[-3px]" aria-hidden="true" />
                 {textoDoBotao(dispositivo, `Comprar com segurança por ${brl(p.preco)}`).replace(
@@ -6710,8 +6710,9 @@ function LinhaDaLoja({
       rel="noopener noreferrer"
       className={
         melhor
-          ? /* Um só botão verde cheio na tela (02/11): o do veredito. Aqui, contorno. */
-            "inline-flex min-h-9 items-center gap-1 whitespace-nowrap rounded-full border border-success/70 bg-white px-3.5 text-xs font-bold text-success transition-colors hover:bg-success/5 dark:bg-transparent"
+          ? /* Um só botão cheio na tela (02/11): o do veredito. Aqui,
+               contorno azul, como os outros contornos (09/12). */
+            "inline-flex min-h-9 items-center gap-1 whitespace-nowrap rounded-full border border-[#0071e3]/70 bg-white px-3.5 text-xs font-bold text-[#0058b0] transition-colors hover:bg-[#0071e3]/5 dark:bg-transparent"
           : "inline-flex min-h-9 items-center gap-1 whitespace-nowrap rounded-full border border-ml-blue/60 px-3.5 text-xs font-bold text-ml-blue transition-colors hover:bg-ml-blue/5"
       }
     >
@@ -7037,7 +7038,7 @@ function OutraLojaComCupom({
             href={oferta.link}
             target="_blank"
             rel="noopener noreferrer"
-            className="shrink-0 rounded-md bg-success px-3 py-1.5 text-xs font-bold text-white hover:brightness-95"
+            className="shrink-0 rounded-md bg-[#0071e3] px-3 py-1.5 text-xs font-bold text-white hover:brightness-95"
           >
             Comprar seguro
           </a>
@@ -7266,7 +7267,7 @@ function OutraLojaComCupom({
           rel="noopener noreferrer"
           className={
             (principal && !semAnimacao ? "animate-botao-destaque " : "") +
-            "mt-2 block w-full rounded-md bg-success py-2.5 text-center text-sm font-bold text-white transition-colors hover:brightness-95"
+            "mt-2 block w-full rounded-md bg-[#0071e3] py-2.5 text-center text-sm font-bold text-white transition-colors hover:brightness-95"
           }
         >
           {/* Regra do Weslei: nunca o nome da loja no botão; texto de compra segura. */}
@@ -7899,7 +7900,7 @@ function ComprarOpcao({ o }: { o: OpcaoEscolha }) {
       href={o.link}
       target="_blank"
       rel="noopener noreferrer"
-      className="inline-flex items-center gap-0.5 rounded bg-success px-2 py-1 text-[11px] font-bold text-white hover:brightness-95"
+      className="inline-flex items-center gap-0.5 rounded bg-[#0071e3] px-2 py-1 text-[11px] font-bold text-white hover:brightness-95"
     >
       <ShieldCheck className="size-3" aria-hidden="true" />
       Comprar
@@ -8168,7 +8169,7 @@ function AjudaParaEscolher({
         href={e.link}
         target="_blank"
         rel="noopener noreferrer"
-        className="animate-botao-destaque mt-2 block w-full rounded-md bg-success py-2.5 text-center text-sm font-bold text-white transition-colors hover:brightness-95"
+        className="animate-botao-destaque mt-2 block w-full rounded-md bg-[#0071e3] py-2.5 text-center text-sm font-bold text-white transition-colors hover:brightness-95"
       >
         <ShieldCheck className="mr-1.5 inline size-4 align-[-3px]" aria-hidden="true" />
         {textoDoBotao(dispositivo, `Comprar com segurança por ${brl(e.preco)}`).replace(

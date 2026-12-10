@@ -180,7 +180,7 @@ export function CabecalhoSite() {
               /* 640-767 px: room goes to the menu button (Meus preços is in the drawer). */
               "md:inline-flex"
             }
-            activeProps={{ className: "!text-[#7547E8]" }}
+            activeProps={{ className: "!text-[#0071e3]" }}
           >
             <Tag className="size-5" aria-hidden="true" />
           </Link>
@@ -192,7 +192,7 @@ export function CabecalhoSite() {
               "hidden size-11 shrink-0 items-center justify-center rounded-full text-[#0f1729] transition-colors hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0071e3] dark:text-white xl:hidden " +
               (compacto && naInicial ? "hidden" : "md:inline-flex")
             }
-            activeProps={{ className: "!text-[#7547E8]" }}
+            activeProps={{ className: "!text-[#0071e3]" }}
           >
             <LayoutGrid className="size-5" aria-hidden="true" />
           </Link>
@@ -227,9 +227,9 @@ export function CabecalhoSite() {
             rel="noopener noreferrer"
             data-origem="topo"
             aria-label="Ofertas no Telegram: abrir o canal de ofertas comparadas (abre em nova aba)"
-            className="hidden min-h-10 min-w-10 shrink-0 items-center justify-center gap-1.5 vidro-botao rounded-full border border-[#7547E8]/50 min-[360px]:inline-flex px-2.5 text-sm font-semibold text-[#21134A] transition-colors hover:bg-[#7547E8]/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0071e3] dark:text-white min-[360px]:px-3 sm:px-4"
+            className="hidden min-h-10 min-w-10 shrink-0 items-center justify-center gap-1.5 vidro-botao rounded-full border border-[#0071e3]/40 min-[360px]:inline-flex px-2.5 text-sm font-semibold text-[#21134A] transition-colors hover:bg-[#0071e3]/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0071e3] dark:text-white min-[360px]:px-3 sm:px-4"
           >
-            <Send className="size-4 text-[#7547E8]" aria-hidden="true" />
+            <Send className="size-4 text-[#0071e3]" aria-hidden="true" />
             <span className={compacto ? "hidden" : "hidden min-[480px]:inline sm:hidden xl:inline"}>
               Ofertas no Telegram
             </span>

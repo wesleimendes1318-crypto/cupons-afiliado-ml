@@ -227,7 +227,7 @@ function Cartao({
             href={i.link}
             target="_blank"
             rel="noopener noreferrer sponsored"
-            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md bg-success px-3 py-2 text-sm font-bold text-white hover:brightness-95"
+            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md bg-[#0071e3] px-3 py-2 text-sm font-bold text-white hover:brightness-95"
           >
             <ShieldCheck className="size-4" aria-hidden="true" />
             Comprar com segurança
