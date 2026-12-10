@@ -6,7 +6,7 @@
 import { Check, MapPin, Truck, Zap } from "lucide-react";
 
 import { abrirCepTopo, usePrazosDosItens } from "@/lib/prazo-cliente";
-import { textoDaEntrega } from "@/lib/prazo-entrega";
+import { textoCurtoDaEntrega } from "@/lib/prazo-entrega";
 
 export function LinhaEntrega({
   item,
@@ -57,7 +57,7 @@ export function LinhaEntrega({
     );
 
   if (r) {
-    const { texto, rapida } = textoDaEntrega(r);
+    const { texto, rapida } = textoCurtoDaEntrega(r);
     return (
       <p
         className={`${base} self-start rounded-full px-2 py-0.5 font-semibold ${

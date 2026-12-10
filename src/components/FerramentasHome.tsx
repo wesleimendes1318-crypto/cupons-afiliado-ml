@@ -1,7 +1,10 @@
 /* HOME TOOLS GRID (Weslei, 07/11/2026: "Arrume a homepage para que todas as
    funcionalidades possam ser visualizadas e acessadas"). Every feature of the
    site one tap away from the home, right below the guided search. Seasonal
-   pages only show while their season is highlighted. */
+   pages only show while their season is highlighted.
+   09/12 (redesign limpo): um só tom de ícone, o azul da identidade — antes
+   cada ferramenta tinha uma cor (verde, vermelho, roxo, laranja, teal...),
+   e a grade virava um arco-íris que competia com os produtos. */
 import { Link } from "@tanstack/react-router";
 import {
   BookOpen,
@@ -25,14 +28,14 @@ const FIXAS: Ferramenta[] = [
   {
     to: "/meus-precos",
     Icone: TrendingDown,
-    cor: "#34c759",
+    cor: "#0071e3",
     titulo: "Meus preços",
     texto: "Aviso quando o preço cair",
   },
   {
     to: "/favoritos",
     Icone: Heart,
-    cor: "#ff2d55",
+    cor: "#0071e3",
     titulo: "Lista de desejos",
     texto: "Guarde e mande no WhatsApp",
   },
@@ -46,42 +49,42 @@ const FIXAS: Ferramenta[] = [
   {
     to: "/planejadores",
     Icone: ClipboardList,
-    cor: "#af52de",
+    cor: "#0071e3",
     titulo: "Planejadores",
     texto: "Casa nova, enxoval e mais",
   },
   {
     to: "/categorias",
     Icone: LayoutGrid,
-    cor: "#5856d6",
+    cor: "#0071e3",
     titulo: "Categorias",
     texto: "Ofertas já comparadas",
   },
   {
     to: "/brinquedos",
     Icone: ToyBrick,
-    cor: "#ff9500",
+    cor: "#0071e3",
     titulo: "Brinquedos",
     texto: "Escolha pela idade",
   },
   {
     to: "/guias",
     Icone: BookOpen,
-    cor: "#007aff",
+    cor: "#0071e3",
     titulo: "Guias de compra",
     texto: "Como escolher sem errar",
   },
   {
     to: "/telegram",
     Icone: Send,
-    cor: "#30b0c7",
+    cor: "#0071e3",
     titulo: "Ofertas no Telegram",
     texto: "Promoções conferidas",
   },
   {
     to: "/painel",
     Icone: LayoutDashboard,
-    cor: "#636366",
+    cor: "#0071e3",
     titulo: "Meu painel",
     texto: "Tudo o que você salvou",
   },
@@ -92,14 +95,14 @@ const SAZONAIS: Partial<Record<string, Ferramenta>> = {
   natal: {
     to: "/natal",
     Icone: TreePine,
-    cor: "#ff3b30",
+    cor: "#0071e3",
     titulo: "Natal",
     texto: "Presentes já comparados",
   },
   criancas: {
     to: "/dia-das-criancas",
     Icone: ToyBrick,
-    cor: "#ff9500",
+    cor: "#0071e3",
     titulo: "Dia das Crianças",
     texto: "Brinquedos já comparados",
   },

@@ -215,16 +215,14 @@ export function VerDetalhesVitrine({
     ? chave
     : (itemDoEndereco(urlProduto)?.replace(/^MLBP/, "MLB") ?? null);
   const extras = (fotos ?? []).filter((u): u is string => !!u);
+  /* Canto da foto: só o coração (09/12, redesign limpo — antes eram 3
+     botões empilhados: coração + WhatsApp + copiar). WhatsApp e copiar
+     continuam dentro dos detalhes do produto (atalhos do painel). */
   const canto =
     coracao && gatilho ? (
-      <div className="absolute right-2 top-2 z-10 flex flex-col gap-1.5">
+      <div className="absolute right-2 top-2 z-10">
         <CoracaoDesejo
           compacto
-          produto={{ chave, titulo, preco, foto: imagem, url: urlProduto, link }}
-        />
-        <BotaoWhatsApp
-          vertical
-          vistoEm={vistoEm}
           produto={{ chave, titulo, preco, foto: imagem, url: urlProduto, link }}
         />
       </div>

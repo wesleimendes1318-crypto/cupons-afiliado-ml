@@ -33,8 +33,6 @@
  * tem (iguais e diferentes, com veredito registrado). Um limiar errado e
  * pior que nenhum limiar: ele transforma palpite em veredito. */
 
-import { createHash } from "node:crypto";
-
 /* CLIP ViT-B/32 (primeira escolha do plano; MIT, ~88 MB em int8) ou
    SigLIP-B/16 (alternativa na mesma classe de tamanho). O nome do modelo
    e o que esta instalado no Ollama; o padrao so vale quando o provedor
@@ -151,10 +149,29 @@ export function provedorEmbeddingsPadrao(): ProvedorEmbeddings | null {
 /* processo do servidor); o cache persistente e trabalho da Fase 4.     */
 /* ------------------------------------------------------------------ */
 
+/* Hash curto e determinístico da URL, sem depender de node:crypto: este
+   módulo é importado também no cliente (via conferir-produto) e o
+   navegador não tem node:crypto — o import estático quebrava o dev
+   server e o carregamento da busca. A chave é só um identificador de
+   cache em memória (não persiste entre reinícios), então o algoritmo
+   pode ser simples, desde que estável para a mesma URL. */
+function hashCurto(texto: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < texto.length; i++) {
+    const ch = texto.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (h2 >>> 0).toString(16).padStart(8, "0") + (h1 >>> 0).toString(16).padStart(8, "0");
+}
+
 const cacheEmbeddings = new Map<string, readonly number[]>();
 
 export function chaveCacheEmbedding(urlImagem: string): string {
-  return createHash("sha256").update(urlImagem).digest("hex");
+  return hashCurto(urlImagem);
 }
 
 /** Embute uma foto (base64) usando o cache quando a chave ja existe. */

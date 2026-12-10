@@ -24,9 +24,7 @@ type CartaoAssistente = {
 
 const SUGESTOES = [
   "Qual é o melhor custo-benefício?",
-  "Só com frete grátis",
   "A mais bem avaliada",
-  "Só de loja oficial",
 ];
 
 export function AssistenteBusca({

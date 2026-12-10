@@ -15,7 +15,7 @@ import { LINK_CANAL } from "@/lib/telegram-publico";
 
 const ABA =
   "flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl text-center text-[10px] font-semibold leading-[1.1] [&>svg]:shrink-0 text-[#6b6b70] transition-transform duration-100 ease-out select-none active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0071e3] motion-reduce:transition-none dark:text-white/60";
-const ATIVA = { className: "font-bold !text-[#7547E8]" };
+const ATIVA = { className: "font-bold !text-[#0071e3]" };
 
 const FERRAMENTAS = ["/planejadores", "/amigo-secreto", "/favoritos", "/lista/"];
 

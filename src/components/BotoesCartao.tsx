@@ -8,9 +8,12 @@ import { useState } from "react";
 
 import { acompanharPorLink, marcarParaDepois } from "@/lib/acompanhar-cartao";
 
-/* 27/10: escudo e brilho sutil (botao-seguro, styles.css). */
+/* 27/10: escudo e brilho sutil (botao-seguro, styles.css).
+   09/12 (redesign limpo): o botão era verde; agora é o azul da identidade,
+   igual ao CTA do herói da comparação (PR #209). Verde fica só para
+   estado de sucesso (frete grátis, economia, "caiu"). */
 const CLASSE_COMPRAR =
-  "botao-seguro inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-success py-2.5 text-center text-sm font-bold text-white hover:brightness-95";
+  "botao-seguro inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-[#0071e3] py-2.5 text-center text-sm font-bold text-white hover:brightness-95";
 
 export function ComprarComSeguranca({
   link,

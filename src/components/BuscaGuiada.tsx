@@ -83,6 +83,15 @@ export type { ContextoBusca } from "@/lib/busca-guiada-cliente";
    clean... devolva a identidade do site"): cartão branco, cinza #f5f5f7 e
    azul #0071e3. Os textos não citam IA. */
 
+/* Ordem inicial da tela (09/12, redesign limpo, estrutura do ML): a tela
+   só expõe 3 ordens — Mais relevantes, Menor preço, Maior preço.
+   "Recomendados" (a ordem curada) sai do seletor; a chegada da busca
+   ("Mais relevantes") é o padrão. */
+const ordemDaTela = (termo: string): OrdemBusca => {
+  const inicial = ordemInicial(termo);
+  return inicial === "recomendados" ? "relevancia" : inicial;
+};
+
 const SUGESTOES: Record<ContextoBusca, string[]> = {
   home: [
     "Air fryer boa e econômica",
@@ -529,11 +538,11 @@ export function ResultadosDaBusca({
 
   /* Ordem e filtros escolhidos (02/11). Com a ordem padrão e nada
      marcado, a tela continua igual (preços variados no topo). */
-  const [ordem, setOrdem] = useState<OrdemBusca>(() => ordemInicial(q));
+  const [ordem, setOrdem] = useState<OrdemBusca>(() => ordemDaTela(q));
   const [escolha, setEscolha] = useState<EscolhaBusca>(ESCOLHA_BUSCA_VAZIA);
   const marcar = (m: Partial<EscolhaBusca>) => setEscolha((e) => ({ ...e, ...m }));
   useEffect(() => {
-    setOrdem(ordemInicial(q));
+    setOrdem(ordemDaTela(q));
     setEscolha(ESCOLHA_BUSCA_VAZIA);
   }, [q]);
   /* Escolha do assistente de compra: só esses, na ordem dele. */
@@ -689,6 +698,51 @@ export function ResultadosDaBusca({
   const esperando = carregando || anuncios?.estado === "buscando";
   useAvisarOcupado(esperando);
 
+  /* Topo estilo ML (09/12, redesign limpo): título + contagem. A resposta
+     já traz o total (resultados.length); sem ela, vale o que está na tela.
+     O cabeçalho já diz "opções encontradas": a frase genérica do resumo
+     some quando ele aparece; os outros resumos continuam. */
+  const totalResultados = resposta?.resultados.length ?? cartoes.length;
+  const mostrarResumo =
+    resumoTela != null && (!q || resumoTela !== "Opções encontradas para o que você pediu:");
+
+  /* Filtros (ordem + chips + painel + prazo) num só lugar, para a grade
+     lateral (desktop) e o fluxo único (celular/compacto) usarem o mesmo. */
+  const filtros = (
+    <>
+      {cartoes.length > 1 && (
+        <BarraOrdemFiltros
+          ordem={ordem}
+          setOrdem={setOrdem}
+          escolha={escolha}
+          marcar={marcar}
+          limpar={() => setEscolha(ESCOLHA_BUSCA_VAZIA)}
+          ordens={ORDENS_BUSCA.filter((o) =>
+            /* 09/12 (redesign limpo, estrutura do ML): só 3 opções —
+               Mais relevantes, Menor preço, Maior preço. */
+            ["relevancia", "menor-preco", "maior-preco"].includes(o.id),
+          )}
+          faixas={faixas}
+          marcas={marcas}
+          filtrosCategoria={filtrosCategoria}
+          rede={rede}
+          total={ordenados.length}
+        />
+      )}
+      <FiltroPrazo
+        limite={limite}
+        mudar={setLimite}
+        cep={cepPrazo}
+        carregando={consultandoPrazo}
+        abertoDeInicio={false}
+      />
+    </>
+  );
+  /* Lateral esquerda no PC (09/12, estrutura do ML): filtros numa coluna
+     de 232 px e resultados ao lado. No celular e no modo compacto, tudo
+     continua empilhado como antes. */
+  const temLateral = !compacto && cartoes.length > 1;
+
   return (
     <div aria-busy={esperando || carregandoMais} data-busca-ocupada={esperando ? "" : undefined}>
       {arte && (carregando || resposta || cartoes.length > 0) && (
@@ -716,12 +770,45 @@ export function ResultadosDaBusca({
 
       {!procurando && (resposta || cartoes.length > 0) && (
         <div className={recuo}>
-          {resumoTela && <p className="mt-3 text-sm text-secondary-ink">{resumoTela}</p>}
+          {/* Topo estilo ML (09/12, redesign limpo): título da busca +
+              contagem de resultados, com a nossa identidade. */}
+          {q && (
+            <div className="mt-3">
+              <h2 className="text-xl font-extrabold leading-tight tracking-tight">{q}</h2>
+              <p className="mt-0.5 text-sm text-secondary-ink">
+                {totalResultados} {totalResultados === 1 ? "resultado" : "resultados"}
+              </p>
+            </div>
+          )}
+          {mostrarResumo && <p className="mt-3 text-sm text-secondary-ink">{resumoTela}</p>}
           {melhorOpcao && (
             <p className="mt-3 rounded-2xl bg-[#e8f4ff] px-4 py-3 text-sm">
               <span className="font-semibold">Melhor opção desta busca:</span> {melhorOpcao.nome}{" "}
               — {brl(melhorOpcao.preco!)} no total, frete grátis.
             </p>
+          )}
+          {/* Buscas relacionadas (09/12): os termos já vêm na resposta
+              (resposta.buscas); nada de dado novo. */}
+          {resposta?.buscas && resposta.buscas.length > 0 && (
+            <div className="mt-3">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-secondary-ink">
+                Buscas relacionadas
+              </p>
+              <ul className="-mx-1 mt-1.5 flex snap-x gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {resposta.buscas.map((t) => (
+                  <li key={t} className="shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => buscarTermo?.(t)}
+                      className="inline-flex min-h-8 shrink-0 snap-start items-center whitespace-nowrap rounded-full border border-border bg-[#f5f5f7] px-3 text-xs font-semibold text-foreground transition hover:bg-[#e8e8ed] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0071e3]"
+                    >
+                      <Search className="mr-1 size-3 text-[#86868b]" aria-hidden="true" />
+                      {t}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
           {cartoes.length === 0 ? (
             !carregando &&
@@ -730,35 +817,14 @@ export function ResultadosDaBusca({
               <p className="mt-3 rounded-2xl bg-[#f5f5f7] px-4 py-3 text-sm">{semResultado}</p>
             )
           ) : (
-            <>
-              {cartoes.length > 1 && (
-                <BarraOrdemFiltros
-                  ordem={ordem}
-                  setOrdem={setOrdem}
-                  escolha={escolha}
-                  marcar={marcar}
-                  limpar={() => setEscolha(ESCOLHA_BUSCA_VAZIA)}
-                  ordens={ORDENS_BUSCA.filter(
-                    (o) =>
-                      (o.id !== "economia" || cartoes.some((c) => (c.economia ?? 0) > 0)) &&
-                      (o.id !== "mais-vendidos" || cartoes.some((c) => c.maisVendido != null)) &&
-                      (o.id !== "melhor-avaliados" ||
-                        cartoes.some((c) => c.avaliacao && notas.get(c.avaliacao)?.avaliacoes)),
-                  )}
-                  faixas={faixas}
-                  marcas={marcas}
-                  filtrosCategoria={filtrosCategoria}
-                  rede={rede}
-                  total={ordenados.length}
-                />
-              )}
-              <FiltroPrazo
-                limite={limite}
-                mudar={setLimite}
-                cep={cepPrazo}
-                carregando={consultandoPrazo}
-                abertoDeInicio={false}
-              />
+            <div
+              className={
+                temLateral ? "lg:grid lg:grid-cols-[232px_minmax(0,1fr)] lg:gap-6" : ""
+              }
+            >
+              {temLateral && <div className="space-y-2">{filtros}</div>}
+              <div className="min-w-0">
+                {!temLateral && filtros}
               {consulta?.modo === "guiada" && cartoes.length > 1 && (
                 <AssistenteBusca
                   consulta={q}
@@ -881,7 +947,8 @@ export function ResultadosDaBusca({
                   ? "; os primeiros também passam pela comparação completa e, se valerem a pena, entram na vitrine."
                   : "."}
               </p>
-            </>
+              </div>
+            </div>
           )}
           {/* 11/11 (Weslei): resultado pesquisado primeiro, sempre; vitrines auxiliares no fim. */}
           <div className="mt-6">
@@ -943,7 +1010,7 @@ function BarraOrdemFiltros({
     (escolha.faixa ? 1 : 0) + (escolha.marca ? 1 : 0) + Object.keys(escolha.filtros).length;
   return (
     <div className="mt-3 space-y-2">
-      <div className="-mx-1 flex items-center gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div className="-mx-1 flex items-center gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] lg:flex-wrap lg:overflow-visible [&::-webkit-scrollbar]:hidden">
         <label className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold">
           <span className="sr-only sm:not-sr-only">Ordenar</span>
           <select
@@ -1401,7 +1468,7 @@ export function CartaoBusca({
         )}
         {(c.economia ?? 0) >= 10 && (
           <p className="mt-1 self-start rounded-full bg-success/10 px-2 py-0.5 text-[11px] font-bold text-[#248a3d] dark:text-success">
-            🔥 {brl(c.economia!)} a menos que outras lojas
+            {brl(c.economia!)} a menos que outras lojas
           </p>
         )}
         {c.maisVendido != null && c.maisVendido <= 20 && (
@@ -1432,20 +1499,8 @@ export function CartaoBusca({
             <VerNaLoja url={c.url} grande />
           ) : null}
           <LinhaComparar url={c.url} titulo={c.nome} onComparar={comparar} />
-          {detalhe && (
-            <div className="flex justify-center">
-              <VerDetalhesVitrine
-                chave={detalhe}
-                titulo={c.nome}
-                imagem={c.imagem}
-                preco={c.preco}
-                link={c.link}
-                urlProduto={c.url}
-                rotulo="Detalhes"
-                className="min-h-7"
-              />
-            </div>
-          )}
+          {/* Sem link "Detalhes" (09/12, redesign limpo): a foto já abre
+              fotos e detalhes — o link era uma terceira ação empilhada. */}
         </div>
       </div>
     </li>
