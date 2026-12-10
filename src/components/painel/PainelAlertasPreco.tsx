@@ -451,7 +451,7 @@ export function useMeusPrecos(ativo = true) {
   useEffect(() => {
     if (!ativo) return;
     void carregar();
-    const t = setInterval(() => void carregar(), 60000);
+    const t = setInterval(() => { if (!document.hidden) void carregar(); }, 300000);
     const aoVincular = () => void carregar();
     window.addEventListener("conta-vinculada", aoVincular);
     return () => {

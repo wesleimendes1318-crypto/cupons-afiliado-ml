@@ -5405,7 +5405,9 @@ async function vigiarFila() {
   try {
     while (Date.now() < fim) {
       if (!atendendo) await atenderPedidos().catch(e => console.warn('[pedidos]', e.message));
-      await sleep(4000);
+      /* 10 s (era 4 s): corta o polling ocioso que pesava no IO do banco;
+         pedido novo espera no máximo 10 s a mais para ser pego. */
+      await sleep(10000);
     }
   } finally { vigiando = false; }
 }
@@ -5465,9 +5467,12 @@ let avaliacoesDiagUltimo = 0;
    conta) nao vale mais, agora ha a leitura com a conta. */
 async function atualizarAvaliacoes() {
   if (lendoAvaliacoes || atendendo || Date.now() - avaliacoesUltima < 50e3) return;
-  const st = await chrome.storage.local.get(['sincToken', 'avaliacoesPausaAte2', 'avaliacoesSemCookieAte']);
+  const st = await chrome.storage.local.get(['sincToken', 'avaliacoesPausaAte2', 'avaliacoesSemCookieAte', 'avaliacoesVaziaAte']);
   const sincToken = st.sincToken;
   if (!sincToken || (st.avaliacoesPausaAte2 && Date.now() < st.avaliacoesPausaAte2)) return;
+  /* Fila vazia na última pergunta: espera 10 min antes de perguntar de novo
+     (a RPC é pesada e rodava a cada 1-2 min mesmo sem nada para ler). */
+  if (st.avaliacoesVaziaAte && Date.now() < st.avaliacoesVaziaAte) return;
   let modo = st.avaliacoesSemCookieAte && Date.now() < st.avaliacoesSemCookieAte ? 'logada' : 'sem-cookie';
   if (modo === 'logada' && await freioLigado('leitura')) return;
   lendoAvaliacoes = true;
@@ -5480,6 +5485,10 @@ async function atualizarAvaliacoes() {
     try { lista = await avaliacoesPendentes(sincToken, modo === 'logada' ? 1 : 3); }
     catch (e) { erroFila = String((e && e.message) || e).slice(0, 160); }
     pendentes = lista.length;
+    /* Sem erro e sem itens: marca o silêncio de 10 min; com itens, limpa. */
+    if (!erroFila) {
+      await chrome.storage.local.set({ avaliacoesVaziaAte: lista.length ? 0 : Date.now() + 10 * 60e3 }).catch(() => {});
+    }
     for (const it of lista) {
       if (atendendo) { parou = 'pedido de cliente'; break; }
       let r = await lerAvaliacoesDoAnuncio(it.item, it.url, modo === 'logada' ? 'include' : 'omit');
