@@ -23,7 +23,11 @@ export const getRouter = () => {
   const router = createRouter({
     routeTree,
     context: { queryClient },
-    scrollRestoration: true,
+    /* Sem restauração de rolagem (09/12): ela salvava a posição por endereço
+       no sessionStorage e devolvia o usuário ao fim da página em toda
+       reabertura e em toda volta. A rolagem de navegação vive em
+       src/lib/rolagem.ts, chamada pelo layout raiz: cada página abre no
+       topo (ou na âncora, quando há #...). */
     defaultPreloadStaleTime: 0,
   });
 

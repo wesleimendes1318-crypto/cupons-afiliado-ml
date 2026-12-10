@@ -26,6 +26,7 @@ import { ehLinkDeCompra } from "../lib/afiliado";
 import { ouvirComprasDoVisitante } from "../lib/perfil-visitante";
 import { instalarArrastarTrilhos } from "../lib/arrastar-trilho";
 import { instalarFotoReserva } from "../lib/foto-reserva";
+import { desligarRestauracaoDoNavegador, irParaTopo } from "../lib/rolagem";
 import { BarraLateral } from "../components/MenuLateral";
 
 function NotFoundComponent() {
@@ -147,6 +148,12 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     scripts: [
       /* Consent Mode v2: tudo negado antes de qualquer script do Google. */
       { children: SCRIPT_CONSENTIMENTO_PADRAO },
+      /* Rolagem (09/12): o navegador nunca restaura a posição salva — cada
+         abertura começa no topo. Antes da primeira pintura: sem isto, o
+         navegador devolve a rolagem antes do React subir. */
+      {
+        children: "try{history.scrollRestoration='manual'}catch(e){}",
+      },
       /* Collapsed sidebar before first paint (no jump on load). */
       {
         children:
@@ -192,6 +199,14 @@ function RootShell({ children }: { children: ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const caminho = useRouterState({ select: (s) => s.location.pathname });
+  const ancora = useRouterState({ select: (s) => s.location.hash });
+  /* Rolagem (09/12): cada página abre no topo (ou na âncora, quando há
+     #...). Só caminho + âncora disparam: ?link= e ?aba= mudam no mesmo
+     caminho e cada fluxo cuida da própria rolagem. */
+  useEffect(() => {
+    desligarRestauracaoDoNavegador();
+    irParaTopo(ancora);
+  }, [caminho, ancora]);
   /* Cabeçalho único (home-v2, 06/10); telas técnicas ficam sem ele. O /admin
      fica dentro do site desde 07/11 (Weslei). */
   const comCabecalho = !/^\/(login|\.lovable)/.test(caminho);
