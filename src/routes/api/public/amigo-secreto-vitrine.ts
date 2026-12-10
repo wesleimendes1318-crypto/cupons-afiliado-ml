@@ -178,7 +178,7 @@ export const Route = createFileRoute("/api/public/amigo-secreto-vitrine")({
               marca: null,
               modelo: null,
             },
-            e.pagina ? { variantes: e.variantes ?? [], excluir: vistos, cursor: e.cursor } : {},
+            e.pagina ? { variantes: e.variantes ?? [], excluir: vistos, cursor: e.cursor, db } : { db },
           );
         } catch {
           if (prontos.length)

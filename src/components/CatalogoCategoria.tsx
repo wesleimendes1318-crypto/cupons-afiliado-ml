@@ -94,6 +94,10 @@ export function CatalogoCategoria({
   const [resposta, setResposta] = useState<Resposta | null>(null);
   const [erroConsulta, setErroConsulta] = useState<string | null>(null);
   const [consultando, setConsultando] = useState(false);
+  /* Ao vivo da própria categoria (09/12, busca viva): quando a lista de
+     mais vendidos está fina, a consulta do nome do nó volta com preço pela
+     busca viva e entra na grade principal — a página nunca fica no zero. */
+  const [vivos, setVivos] = useState<Item[]>([]);
   const ticket = useTicketMedio();
 
   /* Filtro instantâneo com folga de 150 ms entre as teclas. */
@@ -105,6 +109,7 @@ export function CatalogoCategoria({
   useEffect(() => {
     let vivo = true;
     setItens(null);
+    setVivos([]);
     setEscolha(ESCOLHA_VAZIA);
     setMostrar(24);
     void (async () => {
@@ -144,6 +149,27 @@ export function CatalogoCategoria({
     setResposta(r.resposta);
     setErroConsulta(r.erro);
     setConsultando(false);
+    /* Consulta do próprio nó: os com preço entram na grade principal. */
+    if (q === no.nome && r.resposta) {
+      const agora = new Date().toISOString();
+      setVivos(
+        (r.resposta.resultados ?? [])
+          .filter((x) => typeof x.preco === "number" && x.preco > 0)
+          .map((x) => ({
+            produto: x.produto,
+            categoria_site: slug,
+            categoria_no: slug,
+            posicao: null,
+            nome: x.nome,
+            imagem: x.imagem,
+            preco: x.preco as number,
+            frete_gratis: x.freteGratis ?? null,
+            loja_oficial: x.lojaOficial ?? false,
+            url: x.url,
+            atualizado_em: agora,
+          })),
+      );
+    }
   }
 
   const resumoDe = (i: Item) => avaliacoes.get(itemDoEndereco(i.url) ?? "");
@@ -153,19 +179,34 @@ export function CatalogoCategoria({
     slug === "informatica"
       ? (({ tendencia: 0, curadoria: 1 } as Record<string, number>)[i.origem ?? ""] ?? 2)
       : 0;
+  /* Grade principal: a lista de mais vendidos mais os ao vivo do nó. */
+  const todos = useMemo(() => {
+    if (!itens) return null;
+    const vistos = new Set(itens.map((i) => i.produto));
+    return [...itens, ...vivos.filter((v) => !vistos.has(v.produto))];
+  }, [itens, vivos]);
   const aprovados = useMemo(
     () =>
-      itens
+      todos
         ? bemAvaliadosPrimeiro(
-            itens
+            todos
               .filter((i) => !reprovadaPelaAvaliacao(resumoDe(i)))
               .sort((a, b) => ordemOrigem(a) - ordemOrigem(b)),
             resumoDe,
           )
         : [],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [itens, avaliacoes],
+    [todos, avaliacoes],
   );
+  /* O que a consulta do nó achou sem preço (só "Comparar preço"): os com
+     preço já estão na grade principal e não se repetem na seção abaixo. */
+  const respostaSemPreco = useMemo(() => {
+    if (consulta?.q !== no.nome || !resposta) return null;
+    const resto = (resposta.resultados ?? []).filter(
+      (x) => !(typeof x.preco === "number" && x.preco > 0),
+    );
+    return resto.length ? { ...resposta, resultados: resto } : null;
+  }, [consulta, resposta, no.nome]);
   const doServidor = (nos: string[]) =>
     nos
       .map((f) => ({
@@ -431,11 +472,13 @@ export function CatalogoCategoria({
       ) : lista.length === 0 ? (
         <div className="mt-6 rounded-3xl bg-card p-6 shadow-[var(--shadow-card)]">
           <p className="font-bold">
-            {aprovados.length
-              ? termo
-                ? `Nenhum produto com “${termo}” nesses filtros.`
-                : "Nenhum produto com esses filtros."
-              : `Ainda não há produtos bem avaliados em ${no.nome.toLowerCase()}: veja abaixo outras opções desta categoria.`}
+            {consultando && consulta?.q === no.nome
+              ? `Buscando opções ao vivo em ${no.nome.toLowerCase()}…`
+              : aprovados.length
+                ? termo
+                  ? `Nenhum produto com “${termo}” nesses filtros.`
+                  : "Nenhum produto com esses filtros."
+                : `Ainda não há produtos bem avaliados em ${no.nome.toLowerCase()}: veja abaixo outras opções desta categoria.`}
           </p>
           {aprovados.length > 0 && (
             <button
@@ -470,7 +513,7 @@ export function CatalogoCategoria({
         </div>
       )}
 
-      {poucos && consulta?.q === no.nome && (
+      {itens !== null && consulta?.q === no.nome && respostaSemPreco && (
         <section aria-labelledby="mais-opcoes-titulo" className="mt-8">
           <h2 id="mais-opcoes-titulo" className="text-lg font-extrabold tracking-tight sm:text-xl">
             Mais opções de {no.nome.toLowerCase()} no Mercado Livre
@@ -481,7 +524,7 @@ export function CatalogoCategoria({
             consulta={consulta}
             carregando={consultando}
             erro={erroConsulta}
-            resposta={resposta}
+            resposta={respostaSemPreco}
             comparar={comparar}
             semResultado="Não encontrei opções ativas nesta categoria agora. Tente de novo em instantes ou cole o link de um anúncio."
           />
