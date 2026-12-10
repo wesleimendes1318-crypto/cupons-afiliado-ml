@@ -37,8 +37,12 @@ afterEach(() => {
   globalThis.fetch = fetchOriginal;
 });
 
-function mockFetch() {
+function mockFetch(buscaPublica?: object) {
   globalThis.fetch = (async (url: string) => {
+    if (String(url).includes("/sites/MLB/search"))
+      return buscaPublica
+        ? { ok: true, status: 200, json: async () => buscaPublica }
+        : { ok: false, status: 403, json: async () => ({}) };
     const m = String(url).match(/\/products\/(MLB\d+)/);
     const ficha = m ? FICHAS[m[1] as string] : undefined;
     if (!ficha) return { ok: false, status: 404, json: async () => ({}) };
@@ -124,6 +128,48 @@ describe("alternative feed (09/12)", () => {
     mockFetch();
     const db = mockDb([], []);
     const r = await garimpoAlternativo(db as never, "roupa masculina xyz", { precoMin: null, precoMax: 120 });
+    expect(r).toEqual({ precos: 0, guardados: 0 });
+    expect(db.chamadas.some((c) => c.metodo === "upsert")).toBe(false);
+  });
+
+  test("variant-only term: the public search restocks it (09/12, tres-problemas)", async () => {
+    mockFetch({
+      results: [
+        {
+          id: "MLB200",
+          title: "Echo Dot 5 com Alexa",
+          price: 100,
+          seller: { id: 456 },
+          shipping: { free_shipping: true },
+          catalog_product_id: "MLB2",
+          official_store_id: null,
+          condition: "new",
+          tags: [],
+        },
+      ],
+    });
+    const db = mockDb(
+      [{ produto: "MLB2", nome: "Echo Dot 5 com Alexa", posicao: 2 }],
+      [],
+    );
+    const r = await garimpoAlternativo(db as never, "echo dot 5", { precoMin: null, precoMax: 120, freteACalcular: true });
+    expect(r).toEqual({ precos: 1, guardados: 1 });
+    const upsert = db.chamadas.find((c) => c.metodo === "upsert");
+    expect((upsert?.args[0] as { produto: string }[]).map((l) => l.produto)).toEqual(["MLB2"]);
+    /* Free shipping is known from the public listing, so it joins the
+       strict stock. */
+    const rpc = db.chamadas.find((c) => c.metodo === "acervo_guardar");
+    expect(rpc).toBeDefined();
+    expect(((rpc?.args[0] as { p_linhas: { produto: string }[] }).p_linhas).map((l) => l.produto)).toEqual(["MLB2"]);
+  });
+
+  test("variant-only term and refused public search: nothing written", async () => {
+    mockFetch();
+    const db = mockDb(
+      [{ produto: "MLB2", nome: "Echo Dot 5 com Alexa", posicao: 2 }],
+      [],
+    );
+    const r = await garimpoAlternativo(db as never, "echo dot 5", { precoMin: null, precoMax: 120 });
     expect(r).toEqual({ precos: 0, guardados: 0 });
     expect(db.chamadas.some((c) => c.metodo === "upsert")).toBe(false);
   });

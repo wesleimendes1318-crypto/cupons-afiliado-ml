@@ -192,6 +192,12 @@ export function ultimoErroMl() {
   return ultimoErro;
 }
 
+/** Test hook: the last error is module state, so a test that asserts the
+    fresh state resets it first instead of depending on file order. */
+export function limparUltimoErroMl() {
+  ultimoErro = null;
+}
+
 export async function mlGet<T>(caminho: string): Promise<T> {
   for (let tentativa = 0; tentativa < 2; tentativa += 1) {
     const token = await tokenUnico(tentativa > 0);
@@ -210,6 +216,24 @@ export async function mlGet<T>(caminho: string): Promise<T> {
     throw new ErroApiMl(r.status, `API do Mercado Livre respondeu ${r.status} em ${caminhoLimpo}`);
   }
   throw new ErroApiMl(401, "sem autorização na API do Mercado Livre");
+}
+
+/* PUBLIC READ (09/12, tres-problemas): the catalog search of the public
+   API (/sites/MLB/search) needs no token — and the app token is exactly
+   what the policy agent refuses there (403 with token). This read carries
+   NO Authorization header on purpose: it is the public endpoint, used only
+   as a fallback when the authenticated legs come back empty. It never
+   refreshes or stores a token, and a refusal here is just an empty result,
+   never a throw up the stack (callers treat it as "no public offers"). */
+export async function mlGetPublico<T>(caminho: string): Promise<T> {
+  const r = await fetch(`${API}${caminho}`, {
+    headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(8_000),
+  });
+  if (!r.ok) {
+    throw new ErroApiMl(r.status, `API pública do Mercado Livre respondeu ${r.status}`);
+  }
+  return (await r.json()) as T;
 }
 
 export function temCredencialMl() {

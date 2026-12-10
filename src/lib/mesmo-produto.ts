@@ -18,9 +18,11 @@
    que o FAQ do site promete ("a recomendação olha o custo total"). */
 
 import { anunciosPeloGoogle, type AnuncioGoogle } from "@/lib/busca-google";
+import { buscarNaBuscaPublica } from "@/lib/busca-guiada";
 import { ErroApiMl, mlGet } from "@/lib/ml-api";
 import { pecaNoLugarDoAparelho } from "@/lib/conferir-produto";
 import { custoTotalDaOferta, ordenarPorCustoTotal } from "@/lib/internacional";
+import { PRECO_ROBO_HORAS } from "@/lib/precos-robo";
 
 /* ------------------------------------------------------------- textos */
 
@@ -249,7 +251,11 @@ export type Comparacao = {
     lojaOficial?: boolean | null;
   } | null;
   opcoes: Opcao[];
-  fonte: "api-oficial";
+  /* "api-oficial": the offers came from the official offers list.
+     "alternativa": at least one candidate came from the fallback (buy-box
+     winner, public search or fresh stored prices) because the official
+     list refused (403). The trilha says which one fed each candidate. */
+  fonte: "api-oficial" | "alternativa";
   /* Resposta de cada endereço da API nesta comparação. Fica gravada com o
      resultado, para dar para ver depois o que funcionou e o que não. */
   trilha?: string[];
@@ -285,6 +291,9 @@ type Candidato = {
   item: string;
   url: string;
   preco: number;
+  /** Seller of the listing. 0 = unknown (fresh stored price without a
+      seller on file): the card shows the price and the link, no store name,
+      no coupon, and the id is never sent to /users or saved as a seller. */
   sellerId: number;
   achadoNaBusca: boolean;
   catalogo: string;
@@ -315,7 +324,10 @@ export type DicaAnuncio = {
      /products/{catalogo}          200
      /products/{catalogo}/items    200  <- outras lojas do MESMO produto
      /items/{id} de outra conta    403
-     /sites/MLB/search             403
+     /sites/MLB/search             403 COM o token do aplicativo; SEM token
+                                   (leitura pública) responde — é a perna
+                                   pública da busca (busca-guiada.ts), usada
+                                   como fallback quando a lista oficial recusa.
    Então a comparação automática vale para produto de CATÁLOGO. Anúncio fora
    do catálogo não tem comparação pela API, e o site diz isso ao cliente. */
 const statusDe = (e: unknown) => (e instanceof ErroApiMl ? String(e.status) : "falhou");
@@ -730,6 +742,151 @@ export function escolherOpcoes(
   return [...porLoja.values()].sort(compararPorCustoTotal).slice(0, 3);
 }
 
+/* ------------------------------------------------- fallback sem a lista oficial */
+
+type BuyBoxWinner = {
+  item_id?: string;
+  price?: number;
+  seller_id?: number;
+  shipping?: { free_shipping?: boolean; cost?: number };
+  official_store_id?: number | null;
+};
+
+/** Fresh stored prices for one catalog product (robot + acervo, <= 12 h).
+    The stored price is the last collected price, never invented; the seller
+    is unknown (0), so the card shows price + link, no store name. A
+    database failure is just "no stored prices", never an error. */
+async function precosArmazenados(catalogo: string): Promise<Candidato[]> {
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const desde = new Date(Date.now() - PRECO_ROBO_HORAS * 3600_000).toISOString();
+    const saida: Candidato[] = [];
+    const { data: robo } = await supabaseAdmin
+      .from("precos_robo" as never)
+      .select("item,preco,loja_oficial,lido_em")
+      .eq("produto" as never, catalogo as never)
+      .gte("lido_em" as never, desde as never)
+      .limit(10);
+    for (const l of (robo ?? []) as {
+      item?: string | null;
+      preco?: number | string | null;
+      loja_oficial?: boolean | null;
+    }[]) {
+      const item = String(l.item ?? "").toUpperCase();
+      const preco = Number(l.preco);
+      if (!/^MLB\d+$/.test(item) || !(preco > 0)) continue;
+      saida.push({
+        item,
+        url: urlDaOferta(catalogo, item),
+        preco,
+        sellerId: 0,
+        achadoNaBusca: false,
+        catalogo,
+        freteGratis: null,
+        custoFrete: null,
+        lojaOficial: l.loja_oficial ?? null,
+      });
+    }
+    const { data: acervo } = await supabaseAdmin
+      .from("acervo_ofertas" as never)
+      .select("item,preco,frete_gratis,loja_oficial,atualizado_em")
+      .eq("produto" as never, catalogo as never)
+      .gte("atualizado_em" as never, desde as never)
+      .limit(10);
+    for (const l of (acervo ?? []) as {
+      item?: string | null;
+      preco?: number | string | null;
+      frete_gratis?: boolean | null;
+      loja_oficial?: boolean | null;
+    }[]) {
+      const item = String(l.item ?? "").toUpperCase();
+      const preco = Number(l.preco);
+      if (!/^MLB\d+$/.test(item) || !(preco > 0)) continue;
+      if (saida.some((c) => c.item === item)) continue;
+      saida.push({
+        item,
+        url: urlDaOferta(catalogo, item),
+        preco,
+        sellerId: 0,
+        achadoNaBusca: false,
+        catalogo,
+        freteGratis: typeof l.frete_gratis === "boolean" ? l.frete_gratis : null,
+        custoFrete: null,
+        lojaOficial: l.loja_oficial ?? null,
+      });
+    }
+    return saida;
+  } catch {
+    return [];
+  }
+}
+
+/** Candidates when /products/{id}/items refuses or comes back empty, in
+    order: (1) the buy-box winner of the ficha already read, (2) the public
+    search by title filtered to this catalog, (3) fresh stored prices.
+    Every candidate carries a real price and a real link; the trilha records
+    which source fed it. The reads never throw. */
+export async function candidatosDaAlternativa(
+  catalogo: string,
+  titulo: string | null,
+  winner: BuyBoxWinner | null,
+  catalogoPorNome: boolean,
+  trilha: string[],
+): Promise<Candidato[]> {
+  const saida: Candidato[] = [];
+  const vistos = new Set<string>();
+  const empurrar = (c: Candidato, origem: string) => {
+    if (vistos.has(c.item)) return;
+    vistos.add(c.item);
+    saida.push(c);
+    trilha.push(`alternativa ${origem} ${c.item} R$${c.preco}`);
+  };
+  if (winner) {
+    const item = String(winner.item_id ?? "").toUpperCase();
+    const preco = Number(winner.price);
+    const sellerId = Number(winner.seller_id);
+    if (/^MLB\d+$/.test(item) && preco > 0) {
+      empurrar(
+        {
+          item,
+          url: urlDaOferta(catalogo, item),
+          preco,
+          sellerId: Number.isFinite(sellerId) && sellerId > 0 ? sellerId : 0,
+          achadoNaBusca: catalogoPorNome,
+          catalogo,
+          freteGratis: freteDaOferta(winner as unknown as Record<string, unknown>),
+          custoFrete: custoFreteDaOferta(winner as unknown as Record<string, unknown>),
+          lojaOficial: winner.official_store_id != null,
+        },
+        "buy-box",
+      );
+    }
+  }
+  if (titulo) {
+    const publicos = await buscarNaBuscaPublica([titulo], { tipo: null }).catch(() => []);
+    for (const r of publicos) {
+      if (r.produto !== catalogo || r.preco == null) continue;
+      empurrar(
+        {
+          item: r.item,
+          url: r.url,
+          preco: r.preco,
+          sellerId: r.sellerId ?? 0,
+          achadoNaBusca: catalogoPorNome,
+          catalogo,
+          freteGratis: r.freteGratis ?? null,
+          custoFrete: null,
+          lojaOficial: r.lojaOficial ?? null,
+        },
+        "busca-publica",
+      );
+    }
+  }
+  for (const c of await precosArmazenados(catalogo))
+    empurrar({ ...c, achadoNaBusca: catalogoPorNome }, "estoque");
+  return saida;
+}
+
 export async function compararMesmoProduto(
   url: string,
   dica: DicaAnuncio = {},
@@ -779,36 +936,56 @@ export async function compararMesmoProduto(
   try {
     /* 1. Nome do produto de catálogo (só para exibir). */
     let titulo: string | null = null;
-    /* Nome e foto de cada ficha (uma consulta por ficha). */
+    /* Nome e foto de cada ficha (uma consulta por ficha). O buy-box winner
+       da ficha fica guardado: é o fallback quando a lista oficial recusa. */
     const fichas = new Map<string, { nome: string | null; imagem: string | null }>();
+    const buyBox = new Map<string, BuyBoxWinner | null>();
     for (const cat of catalogos) {
       try {
         const f = await mlGet<{
           name?: string;
           pictures?: { url?: string; secure_url?: string }[];
+          buy_box_winner?: BuyBoxWinner;
         }>(`/products/${cat}`);
         const img = f.pictures?.[0]?.secure_url ?? f.pictures?.[0]?.url ?? null;
         fichas.set(cat, {
           nome: f.name ?? null,
           imagem: img ? img.replace(/^http:/, "https:") : null,
         });
+        buyBox.set(cat, f.buy_box_winner ?? null);
       } catch {
         fichas.set(cat, { nome: null, imagem: null });
+        buyBox.set(cat, null);
       }
     }
     titulo = fichas.get(catalogo)?.nome ?? null;
 
     /* 2. Todas as ofertas do mesmo produto, de lojas diferentes. */
     const candidatos: Candidato[] = [];
+    let usouAlternativa = false;
     for (const cat of catalogos) {
-      /* A primeira ficha é obrigatória (erro dela vira erro da comparação);
-         as demais são extras e podem falhar sozinhas. */
       let lista: Record<string, unknown>[] = [];
       try {
         lista = await ofertasDoCatalogo(cat);
       } catch (e) {
-        if (cat === catalogo) throw e;
         trilha.push(`products/${cat}/items ${statusDe(e)}`);
+      }
+      /* FALLBACK (09/12, tres-problemas): a lista oficial recusa (403) com
+         o token do aplicativo, então a comparação não morre no primeiro
+         catálogo: os candidatos vêm do buy-box da ficha, da busca pública
+         e dos preços frescos guardados — preço e link reais, origem na
+         trilha. Sem candidato nenhum, a comparação segue vazia e diz isso. */
+      if (!lista.length) {
+        const alt = await candidatosDaAlternativa(
+          cat,
+          titulo,
+          buyBox.get(cat) ?? null,
+          catalogoPorNome,
+          trilha,
+        );
+        if (alt.length) usouAlternativa = true;
+        for (const c of alt)
+          if (!candidatos.some((x) => x.item === c.item)) candidatos.push(c);
         continue;
       }
       for (const o of lista) {
@@ -850,9 +1027,13 @@ export async function compararMesmoProduto(
     /* Nome de TODAS as lojas: loja mais cara com cupom pode sair mais barata
        no final (caso da Amobeleza). Os nomes ficam guardados, então isso só
        custa consulta na primeira vez que a loja aparece. */
+    /* sellerId 0 = vendedor desconhecido (preço guardado): nunca vai para
+       /users nem para apelidos_ml. */
     const sellers = [
       ...new Set([...candidatos].sort((a, b) => a.preco - b.preco).map((c) => c.sellerId)),
-    ].slice(0, 60);
+    ]
+      .filter((id) => id > 0)
+      .slice(0, 60);
     const nomes = await apelidos(sellers, trilha);
     const cupons = await cuponsPorNome(
       [...nomes.values(), dica.vendedor].filter(Boolean) as string[],
@@ -1025,7 +1206,7 @@ export async function compararMesmoProduto(
       produto,
       opcoes,
       referencias,
-      fonte: "api-oficial",
+      fonte: usouAlternativa ? "alternativa" : "api-oficial",
       trilha,
       catalogoPorNome,
     };

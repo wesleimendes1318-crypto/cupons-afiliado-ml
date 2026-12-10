@@ -1,7 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { foraDoModelo } from "@/lib/busca-intencao";
-import { ultimoErroMl } from "@/lib/ml-api";
+import { limparUltimoErroMl, ultimoErroMl } from "@/lib/ml-api";
 import { formasDoTipo, nomeTemOTipo, tipoDoProduto } from "@/lib/termo-busca";
 
 describe("fase 0 (09/12): tipo composto", () => {
@@ -46,6 +46,10 @@ describe("fase 0 (09/12): alias PS e assertividade de versão preservada", () =>
 });
 
 describe("fase 0 (09/12): observabilidade do Mercado Livre", () => {
+  /* The last error is module state: other test files record API failures
+     through the same module, so this file resets it instead of depending
+     on running first. */
+  beforeEach(() => limparUltimoErroMl());
   test("sem erro registrado no início", () => {
     expect(ultimoErroMl()).toBeNull();
   });
