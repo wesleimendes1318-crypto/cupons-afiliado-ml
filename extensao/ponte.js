@@ -19,7 +19,15 @@ window.addEventListener('message', (evento) => {
   if (evento.source !== window) return;
   if (!SITES.includes(evento.origin)) return;
   const dado = evento.data;
-  if (!dado || dado.de !== 'cupons-afiliado-ml' || dado.tipo !== 'pedido-novo') return;
+  if (!dado || dado.de !== 'cupons-afiliado-ml') return;
+  /* Ping do site (10/12): o site pergunta se a extensão está viva quando o
+     componente monta (a 'pronta' de baixo só sai uma vez, ao carregar a
+     página, e pode passar antes do componente montar na navegação interna). */
+  if (dado.tipo === 'ping-extensao') {
+    window.postMessage({ de: 'extensao-cupons-ml', tipo: 'pronta' }, window.location.origin);
+    return;
+  }
+  if (dado.tipo !== 'pedido-novo') return;
 
   try {
     chrome.runtime.sendMessage({ tipo: 'atenderAgora' }, () => {

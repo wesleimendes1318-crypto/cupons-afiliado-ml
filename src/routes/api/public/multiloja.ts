@@ -4,7 +4,7 @@ import { z } from "zod";
 import { ehLinkDeCompra } from "@/lib/afiliado";
 import {
   compararMultiloja,
-  multilojaConfigurada,
+  servidorCobre,
   type LojaExterna,
   type ResumoMarketplace,
 } from "@/lib/coletor-multiloja";
@@ -60,7 +60,6 @@ export const Route = createFileRoute("/api/public/multiloja")({
       POST: async ({ request }) => {
         if (!origemPermitida(request))
           return Response.json({ erro: "origem não permitida" }, { status: 403 });
-        const cfg = multilojaConfigurada();
         let entrada: z.infer<typeof entradaSchema>;
         try {
           entrada = entradaSchema.parse(await request.json());
@@ -131,9 +130,14 @@ export const Route = createFileRoute("/api/public/multiloja")({
             { headers: { "Cache-Control": "no-store" } },
           );
 
-        /* Sem as APIs (09/10): quem compara é a extensão, pela sessão logada,
-           e grava em multiloja_resultados (gravar_multiloja). */
-        if (!cfg.amazon && !cfg.shopee)
+        /* Sem API oficial nem SerpAPI (09/10): quem compara é a extensão,
+           pela sessão logada, e grava em multiloja_resultados
+           (gravar_multiloja). O servidor só roda quando cobre tudo o que
+           falta: se um marketplace pedido só a extensão cobre (Shopee sem
+           API oficial), a extensão faz os dois — o resultado dela é mais
+           rico, ela soma por marketplace, e o servidor não pode fechar a
+           solicitação com a Shopee sem buscar. */
+        if (!faltam.every((mk) => servidorCobre(mk)))
           return Response.json(
             { ativo: true, lojas: [], aguardar: true, pendentes: faltam } satisfies Resposta,
             { headers: { "Cache-Control": "no-store" } },
@@ -174,7 +178,18 @@ export const Route = createFileRoute("/api/public/multiloja")({
              (pré-filtro por formato; a prova de dono é em
              limparResultadoVerificado, antes de guardar e devolver). */
           lojas = r.lojas.filter((l) => ehLinkDeCompra(l.link, l.marketplace));
-          resumo = r.resumo;
+          /* Só o resumo do que o servidor coletou nesta rodada entra no
+             guardado: um marketplace que só a extensão cobre continua
+             "não comparado" — senão a extensão nunca seria liberada para
+             ele (multiloja_ja_comparado) e a tela diria "não localizei"
+             sem ter buscado. */
+          resumo = r.resumo
+            ? Object.fromEntries(
+                (Object.entries(r.resumo) as [Mk, ResumoMarketplace][]).filter(([mk]) =>
+                  servidorCobre(mk),
+                ),
+              )
+            : undefined;
         } catch {
           lojas = [];
         }

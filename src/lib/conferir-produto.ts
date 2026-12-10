@@ -32,6 +32,10 @@ export type Anuncio = {
   fatos?: string | null | undefined;
   imagem?: string | null | undefined;
   preco?: number | null | undefined;
+  /* Foto é miniatura do Google (fonte SerpAPI, 10/12): só para
+     candidatos com esta marca o portão aceita os hosts de miniatura do
+     Google; as outras fontes continuam só com os hosts das lojas. */
+  fotoGoogle?: boolean | null | undefined;
 };
 
 type Parte = ParteVisao;
@@ -250,8 +254,20 @@ function paraBase64(buf: ArrayBuffer): string {
 export const RE_FOTO_PERMITIDA =
   /^https:\/\/([a-z0-9.-]*mlstatic\.com|m\.media-amazon\.com|images-na\.ssl-images-amazon\.com|[a-z0-9.-]*susercontent\.com|cf\.shopee\.com\.br|(a-static|i)\.mlcdn\.com\.br|images\d?\.kabum\.com\.br|imgs\.(casasbahia|pontofrio|extra)\.com\.br|[a-z0-9-]+\.b2w\.io|[a-z0-9-]+\.vtexassets\.com|[a-z0-9-]+\.vteximg\.com\.br|img\.ltwebstatic\.com|ae\d{2}\.alicdn\.com|ae-pic-a1\.aliexpress-media\.com|img\.kwcdn\.com|static\.netshoes\.com\.br|imgcentauro-a\.akamaihd\.net|static\.dafiti\.com\.br|cdn\.leroymerlin\.com\.br|images\.madeiramadeira\.com\.br|static\.petz\.com\.br|img\.drogasil\.com\.br|img\.drogaraia\.com\.br)\//i;
 
-async function imagem(url: string | null | undefined): Promise<Parte | null> {
-  if (!url || !RE_FOTO_PERMITIDA.test(url)) return null;
+/* Miniatura do Google (10/12): só para candidatos da SerpAPI com
+   fotoGoogle=true (ver `imagem`). Mesmo regex em
+   src/lib/multiloja-resultado.ts (o que vai para a tela); manter os dois
+   iguais. A confiança mínima continua 90: a miniatura pequena passa
+   pelo mesmo VLM e pelo mesmo segundo sinal, sem afrouxar nada. */
+export const RE_FOTO_GOOGLE =
+  /^https:\/\/(encrypted-tbn\d\.gstatic\.com|lh\d\.googleusercontent\.com)\//i;
+
+async function imagem(
+  url: string | null | undefined,
+  permitirGoogle = false,
+): Promise<Parte | null> {
+  if (!url || !(RE_FOTO_PERMITIDA.test(url) || (permitirGoogle && RE_FOTO_GOOGLE.test(url))))
+    return null;
   /* JPEG em vez de WEBP (28/09): o Gemma nunca respondeu a conferencia (500
      com a foto webp). O mlstatic serve a mesma foto em .jpg; sem ela, usa a
      original. */
@@ -744,7 +760,7 @@ async function triagemPorEmbedding(
   if (!baseOriginal) return mapa;
   const chaveOriginal = chaveCacheEmbedding(original.imagem ?? "");
   for (const f of faltam) {
-    const baseCandidato = base64DaParte(await imagem(f.c.imagem));
+    const baseCandidato = base64DaParte(await imagem(f.c.imagem, f.c.fotoGoogle === true));
     if (!baseCandidato) continue;
     const r = await compararFotosPorEmbedding(
       provedor,
@@ -990,7 +1006,7 @@ async function conferirSemGuardar(original: Anuncio, candidatos: Anuncio[]): Pro
   const t0 = Date.now();
   const [fotoOriginal, ...fotos] = await Promise.all([
     imagem(original.imagem),
-    ...lista.map((c) => imagem(c.imagem)),
+    ...lista.map((c) => imagem(c.imagem, c.fotoGoogle === true)),
   ]);
 
   const pedido: Parte = {
