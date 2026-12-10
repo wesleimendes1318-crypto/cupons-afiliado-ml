@@ -13,8 +13,9 @@
    SOB DEMANDA (10/10): a Amazon e a Shopee só são buscadas quando o
    cliente toca em "Comparar também na Amazon e na Shopee" ou "Ver preço";
    até lá, valores borrados.
-   Botão sempre "Comprar com segurança" com o link de afiliado do próprio
-   marketplace; sem link pronto no Mercado Livre, gera no clique (VerNaLoja);
+   Botão "Comprar com segurança" no computador e "Abrir no app" no celular,
+   com o link de afiliado do próprio marketplace; sem link pronto no Mercado
+   Livre, gera no clique (VerNaLoja);
    sem preço capturado na Amazon, "Conferir na loja" (busca com a tag). Nunca
    "Ver no Mercado Livre/na Amazon/na Shopee". Marketplace identificado só
    pelo NOME e pelo endereço da loja, em texto: sem logotipo e sem as cores
@@ -66,6 +67,7 @@ import { termoDeBuscaExterna } from "@/lib/termo-busca-externa";
 import { VerDetalhesVitrine } from "@/components/DetalhesVitrine";
 import { Avaliacoes } from "@/components/Avaliacoes";
 import { BarraDeLojas } from "@/components/BarraDeLojas";
+import type { Dispositivo } from "@/components/BuscaPorLink";
 
 const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
@@ -104,12 +106,16 @@ function TabelaVendedores({
   base,
   gerarLink,
   vazio,
+  dispositivo = "computador",
 }: {
   vendedores: VendedorNaTabela[];
   /* O anúncio colado como primeira coluna (base da comparação). */
   base: VendedorNaTabela | null;
   gerarLink?: ((url: string) => ReactNode) | undefined;
   vazio: ReactNode;
+  /* Aparelho de quem está vendo: no celular o botão de compra diz
+     "Abrir no app". */
+  dispositivo?: Dispositivo;
 }) {
   if (vendedores.length === 0) return <div className="mt-3">{vazio}</div>;
   const cols = base ? [base, ...vendedores.filter((v) => !v.colado)] : vendedores;
@@ -183,7 +189,7 @@ function TabelaVendedores({
             c.colado ? (
               <span className="text-[11px] text-secondary-ink">Base da comparação</span>
             ) : c.link ? (
-              <BotaoComprar link={c.link} origem="comparacao_vendedores" compacto />
+              <BotaoComprar link={c.link} origem="comparacao_vendedores" compacto dispositivo={dispositivo} />
             ) : c.urlLoja && gerarLink ? (
               <div className="w-full">{gerarLink(c.urlLoja)}</div>
             ) : (
@@ -467,15 +473,26 @@ function Correspondencia({ c }: { c: Coluna }) {
   );
 }
 
+/* Botão de compra (10/12, Weslei: no celular, "Abrir no app"): mesma regra
+   de textoDoBotao em BuscaPorLink: no celular o link abre o app da loja;
+   no computador abre o site. "app-interno" fica com o texto do computador. */
+function textoBotaoComprar(d: Dispositivo) {
+  return d === "celular" ? "Abrir no app" : "Comprar com segurança";
+}
+
 function BotaoComprar({
   link,
   origem,
   compacto = false,
+  dispositivo = "computador",
 }: {
   link: string;
   origem: string;
   /* Coluna estreita (preço do cartão): mesmo texto, ícones e espaços menores. */
   compacto?: boolean;
+  /* Aparelho de quem está vendo (vem do pai): no celular o botão diz
+     "Abrir no app". */
+  dispositivo?: Dispositivo;
 }) {
   return (
     <a
@@ -493,7 +510,7 @@ function BotaoComprar({
         className={(compacto ? "size-3.5" : "size-4") + " shrink-0"}
         aria-hidden="true"
       />
-      <span className="whitespace-nowrap">Comprar com segurança</span>
+      <span className="whitespace-nowrap">{textoBotaoComprar(dispositivo)}</span>
       <ArrowUpRight
         className={(compacto ? "size-3.5" : "size-4") + " shrink-0"}
         aria-hidden="true"
@@ -547,6 +564,7 @@ function Acao({
   verAlternativa,
   pedir,
   podePedir,
+  dispositivo = "computador",
 }: {
   c: Coluna;
   colado: ColadoParaComparar;
@@ -554,6 +572,9 @@ function Acao({
   verAlternativa: (j: Jogador) => void;
   pedir: (mk: Mk) => void;
   podePedir: boolean;
+  /* Aparelho de quem está vendo: no celular o botão de compra diz
+     "Abrir no app". */
+  dispositivo?: Dispositivo;
 }) {
   const o = c.oferta;
   const mk = c.jogador === "mercadolivre" ? null : c.jogador;
@@ -588,7 +609,7 @@ function Acao({
     ) : (
       <span className="text-[11px] text-secondary-ink">Atualize a comparação para ver</span>
     );
-  if (o?.link) return <BotaoComprar link={o.link} origem={`comparacao_${c.jogador}`} />;
+  if (o?.link) return <BotaoComprar link={o.link} origem={`comparacao_${c.jogador}`} dispositivo={dispositivo} />;
   if (o && o.urlLoja && gerarLink) return <div className="w-full">{gerarLink(o.urlLoja)}</div>;
   if (!o && c.temAlternativa)
     return (
@@ -706,11 +727,15 @@ function CartaoAlternativa({
   colado,
   ancora,
   destacado,
+  dispositivo = "computador",
 }: {
   l: LojaExterna;
   colado: ColadoParaComparar;
   ancora: string | undefined;
   destacado: boolean;
+  /* Aparelho de quem está vendo: no celular o botão de compra diz
+     "Abrir no app". */
+  dispositivo?: Dispositivo;
 }) {
   const o = ofertaExterna(l);
   const marca = marcaDoParecido(l.muda);
@@ -814,7 +839,7 @@ function CartaoAlternativa({
           {dif && <p className="text-[11px] text-secondary-ink">{dif}</p>}
           {o.link && (
             <div className="mt-2">
-              <BotaoComprar link={o.link} origem={`alternativa_${l.marketplace}`} compacto />
+              <BotaoComprar link={o.link} origem={`alternativa_${l.marketplace}`} compacto dispositivo={dispositivo} />
             </div>
           )}
         </div>
@@ -916,6 +941,7 @@ export function ComparacaoMarketplaces({
   gerarLink,
   chavePedido,
   vendedoresMl = [],
+  dispositivo = "computador",
 }: {
   pedidoId: number | null;
   colado: ColadoParaComparar;
@@ -933,6 +959,9 @@ export function ComparacaoMarketplaces({
   /* Todos os vendedores do mesmo produto no Mercado Livre, já na ordem do
      custo final (aba "Mercado Livre" da tabela). */
   vendedoresMl?: VendedorNaTabela[];
+  /* Aparelho de quem está vendo (vem de BuscaPorLink, que calcula com
+     useDispositivo): no celular o botão de compra diz "Abrir no app". */
+  dispositivo?: Dispositivo;
 }) {
   const { estado, dados, aviso, pendentes, pedir } = useMultiloja(
     pedidoId,
@@ -1146,6 +1175,7 @@ export function ComparacaoMarketplaces({
             verAlternativa={verAlternativa}
             pedir={(mk) => void pedir(mk)}
             podePedir={podePedir}
+            dispositivo={dispositivo}
           />
         );
     }
@@ -1235,6 +1265,7 @@ export function ComparacaoMarketplaces({
               vendedores={aba === "mercadolivre" ? vendedoresMl : vendedoresDe(aba)}
               base={aba === "mercadolivre" ? null : baseColado}
               gerarLink={gerarLink}
+              dispositivo={dispositivo}
               vazio={
                 aba === "mercadolivre" ? (
                   <p className="text-[13px] text-secondary-ink">
@@ -1351,6 +1382,7 @@ export function ComparacaoMarketplaces({
                       verAlternativa={verAlternativa}
                       pedir={(mk) => void pedir(mk)}
                       podePedir={podePedir}
+                      dispositivo={dispositivo}
                     />
                   ) : null;
                 })()}
@@ -1550,6 +1582,7 @@ export function ComparacaoMarketplaces({
                         verAlternativa={verAlternativa}
                         pedir={(mk) => void pedir(mk)}
                         podePedir={podePedir}
+                        dispositivo={dispositivo}
                       />
                     </div>
                   </li>
@@ -1578,6 +1611,7 @@ export function ComparacaoMarketplaces({
                 colado={colado}
                 ancora={ancoras.get(`${l.marketplace}:${l.id}`)}
                 destacado={destaque === l.marketplace && ancoras.has(`${l.marketplace}:${l.id}`)}
+                dispositivo={dispositivo}
               />
             ))}
           </ul>
