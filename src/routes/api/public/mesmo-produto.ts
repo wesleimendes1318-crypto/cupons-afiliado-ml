@@ -110,7 +110,9 @@ export const Route = createFileRoute("/api/public/mesmo-produto")({
         }
 
         const ids = idsDoLink(entrada.url);
-        await sondarFretePorCep(ids.item ?? entrada.item ?? null).catch(() => {});
+        /* Sonda de diagnóstico (1x/20 min): não segura a comparação; ela
+           só grava o diagnóstico e roda em segundo plano. */
+        void sondarFretePorCep(ids.item ?? entrada.item ?? null).catch(() => {});
         /* Link /up/MLBU... sem código de anúncio também ganha chave: sem ela
            a comparação não ficava gravada e não dava para ver o que a API
            respondeu (caso do Wella da Fragranciaria, 24/09). */

@@ -138,9 +138,34 @@ async function cuponsPorNome(nomes: string[]) {
 
 const cacheVendedor = new Map<number, string | null>();
 
+/* Mapa com concorrência limitada: os itens andam em paralelo (no máximo
+   `limite` por vez) e o resultado volta na ordem de entrada. Usado onde o
+   tempo era a soma de todas as chamadas (apelidos: até 25 /users em fila). */
+export async function mapComLimite<T, R>(
+  itens: T[],
+  limite: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const saida: R[] = new Array(itens.length);
+  let i = 0;
+  const trabalhadores = Array.from(
+    { length: Math.max(1, Math.min(limite, itens.length)) },
+    async () => {
+      while (i < itens.length) {
+        const k = i++;
+        saida[k] = await fn(itens[k] as T);
+      }
+    },
+  );
+  await Promise.all(trabalhadores);
+  return saida;
+}
+
 /* Nomes das lojas: memória, depois a tabela apelidos_ml, e só o que faltar
    vai à API (no máximo 25 por comparação). Cada loja custa uma consulta, uma
-   vez na vida, em vez de uma por comparação. */
+   vez na vida, em vez de uma por comparação. As consultas à API andam em
+   paralelo (6 por vez, 09/12: a fila sequencial era o maior custo da
+   comparação, 5 lojas custavam 5 chamadas em série). */
 export async function apelidos(ids: number[], trilha: string[]) {
   const nomes = new Map<number, string | null>();
   const faltam = ids.filter((id) => {
@@ -165,22 +190,21 @@ export async function apelidos(ids: number[], trilha: string[]) {
     /* sem tabela: segue pela API */
   }
   const novos: { seller_id: number; apelido: string | null }[] = [];
-  let naApi = 0;
-  for (const id of faltam) {
-    if (nomes.has(id)) continue;
-    if (naApi >= 25) {
-      nomes.set(id, null);
-      continue;
-    }
-    naApi++;
+  const paraApi = faltam.filter((id) => !nomes.has(id));
+  for (const id of paraApi.slice(25)) nomes.set(id, null);
+  /* Em paralelo (6 por vez): cada chamada é independente e o resultado volta
+     na ordem de entrada; falha numa loja não trava as outras. */
+  const achados = await mapComLimite(paraApi.slice(0, 25), 6, async (id) => {
     let nome: string | null = null;
     try {
       nome = (await mlGet<{ nickname?: string }>(`/users/${id}`)).nickname ?? null;
     } catch (e) {
       trilha.push(`users/${id} ${statusDe(e)}`);
-      nomes.set(id, null);
-      continue;
+      return { id, nome: null };
     }
+    return { id, nome };
+  });
+  for (const { id, nome } of achados) {
     nomes.set(id, nome);
     cacheVendedor.set(id, nome);
     novos.push({ seller_id: id, apelido: nome });
@@ -539,14 +563,18 @@ async function catalogoDoAnuncio(
       );
       const lista = (r.results ?? []).filter((p) => p.id);
       const aceitos = lista.filter((x) => aceitar(x.name ?? ""));
-      /* Entre os aceitos, ficam os que têm oferta de loja (até 8). */
-      for (const p of aceitos.slice(0, 12)) {
+      /* Entre os aceitos, ficam os que têm oferta de loja (até 8). As
+         conferências andam juntas (4 por vez), não em fila. */
+      const conferidos = await mapComLimite(aceitos.slice(0, 12), 4, async (p) => {
         const ofertas = await ofertasDoCatalogo(p.id!).catch((e) => {
           trilha.push(`products/${p.id}/items ${statusDe(e)}`);
           return [];
         });
         if (!ofertas.length) trilha.push(`products/${p.id}/items sem-ofertas`);
-        if (ofertas.length) achados.push(p.id!.toUpperCase());
+        return ofertas.length ? p.id!.toUpperCase() : null;
+      });
+      for (const id of conferidos) {
+        if (id) achados.push(id);
         if (achados.length >= 8) break;
       }
       trilha.push(
@@ -761,12 +789,23 @@ async function precosArmazenados(catalogo: string): Promise<Candidato[]> {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const desde = new Date(Date.now() - PRECO_ROBO_HORAS * 3600_000).toISOString();
     const saida: Candidato[] = [];
-    const { data: robo } = await supabaseAdmin
-      .from("precos_robo" as never)
-      .select("item,preco,loja_oficial,lido_em")
-      .eq("produto" as never, catalogo as never)
-      .gte("lido_em" as never, desde as never)
-      .limit(10);
+    /* As duas leituras são independentes: andam juntas, não em fila. */
+    const [robo, acervo] = await Promise.all([
+      supabaseAdmin
+        .from("precos_robo" as never)
+        .select("item,preco,loja_oficial,lido_em")
+        .eq("produto" as never, catalogo as never)
+        .gte("lido_em" as never, desde as never)
+        .limit(10)
+        .then((r) => r.data),
+      supabaseAdmin
+        .from("acervo_ofertas" as never)
+        .select("item,preco,frete_gratis,loja_oficial,atualizado_em")
+        .eq("produto" as never, catalogo as never)
+        .gte("atualizado_em" as never, desde as never)
+        .limit(10)
+        .then((r) => r.data),
+    ]);
     for (const l of (robo ?? []) as {
       item?: string | null;
       preco?: number | string | null;
@@ -787,12 +826,6 @@ async function precosArmazenados(catalogo: string): Promise<Candidato[]> {
         lojaOficial: l.loja_oficial ?? null,
       });
     }
-    const { data: acervo } = await supabaseAdmin
-      .from("acervo_ofertas" as never)
-      .select("item,preco,frete_gratis,loja_oficial,atualizado_em")
-      .eq("produto" as never, catalogo as never)
-      .gte("atualizado_em" as never, desde as never)
-      .limit(10);
     for (const l of (acervo ?? []) as {
       item?: string | null;
       preco?: number | string | null;
@@ -862,27 +895,31 @@ export async function candidatosDaAlternativa(
       );
     }
   }
-  if (titulo) {
-    const publicos = await buscarNaBuscaPublica([titulo], { tipo: null }).catch(() => []);
-    for (const r of publicos) {
-      if (r.produto !== catalogo || r.preco == null) continue;
-      empurrar(
-        {
-          item: r.item,
-          url: r.url,
-          preco: r.preco,
-          sellerId: r.sellerId ?? 0,
-          achadoNaBusca: catalogoPorNome,
-          catalogo,
-          freteGratis: r.freteGratis ?? null,
-          custoFrete: null,
-          lojaOficial: r.lojaOficial ?? null,
-        },
-        "busca-publica",
-      );
-    }
+  /* Busca pública e preços guardados são independentes: andam juntas, não
+     em fila. A ordem de preferência é mantida na hora de empurrar (buy-box,
+     busca pública, estoque), e a dedup por item continua valendo. */
+  const [publicos, guardados] = await Promise.all([
+    titulo ? buscarNaBuscaPublica([titulo], { tipo: null }).catch(() => []) : [],
+    precosArmazenados(catalogo),
+  ]);
+  for (const r of publicos) {
+    if (r.produto !== catalogo || r.preco == null) continue;
+    empurrar(
+      {
+        item: r.item,
+        url: r.url,
+        preco: r.preco,
+        sellerId: r.sellerId ?? 0,
+        achadoNaBusca: catalogoPorNome,
+        catalogo,
+        freteGratis: r.freteGratis ?? null,
+        custoFrete: null,
+        lojaOficial: r.lojaOficial ?? null,
+      },
+      "busca-publica",
+    );
   }
-  for (const c of await precosArmazenados(catalogo))
+  for (const c of guardados)
     empurrar({ ...c, achadoNaBusca: catalogoPorNome }, "estoque");
   return saida;
 }
@@ -937,52 +974,78 @@ export async function compararMesmoProduto(
     /* 1. Nome do produto de catálogo (só para exibir). */
     let titulo: string | null = null;
     /* Nome e foto de cada ficha (uma consulta por ficha). O buy-box winner
-       da ficha fica guardado: é o fallback quando a lista oficial recusa. */
+       da ficha fica guardado: é o fallback quando a lista oficial recusa.
+       As fichas são independentes: todas andam juntas, não em fila. */
     const fichas = new Map<string, { nome: string | null; imagem: string | null }>();
     const buyBox = new Map<string, BuyBoxWinner | null>();
-    for (const cat of catalogos) {
-      try {
-        const f = await mlGet<{
-          name?: string;
-          pictures?: { url?: string; secure_url?: string }[];
-          buy_box_winner?: BuyBoxWinner;
-        }>(`/products/${cat}`);
-        const img = f.pictures?.[0]?.secure_url ?? f.pictures?.[0]?.url ?? null;
-        fichas.set(cat, {
-          nome: f.name ?? null,
-          imagem: img ? img.replace(/^http:/, "https:") : null,
-        });
-        buyBox.set(cat, f.buy_box_winner ?? null);
-      } catch {
-        fichas.set(cat, { nome: null, imagem: null });
-        buyBox.set(cat, null);
-      }
+    const fichasLidas = await Promise.all(
+      catalogos.map(async (cat) => {
+        try {
+          const f = await mlGet<{
+            name?: string;
+            pictures?: { url?: string; secure_url?: string }[];
+            buy_box_winner?: BuyBoxWinner;
+          }>(`/products/${cat}`);
+          const img = f.pictures?.[0]?.secure_url ?? f.pictures?.[0]?.url ?? null;
+          return {
+            cat,
+            ficha: {
+              nome: f.name ?? null,
+              imagem: img ? img.replace(/^http:/, "https:") : null,
+            },
+            winner: f.buy_box_winner ?? null,
+          };
+        } catch {
+          return { cat, ficha: { nome: null, imagem: null }, winner: null };
+        }
+      }),
+    );
+    for (const { cat, ficha, winner } of fichasLidas) {
+      fichas.set(cat, ficha);
+      buyBox.set(cat, winner);
     }
     titulo = fichas.get(catalogo)?.nome ?? null;
 
-    /* 2. Todas as ofertas do mesmo produto, de lojas diferentes. */
+    /* 2. Todas as ofertas do mesmo produto, de lojas diferentes. As listas
+       de cada ficha andam juntas; a perna alternativa de cada ficha vazia
+       também. A junção mantém a ordem dos catálogos. */
     const candidatos: Candidato[] = [];
     let usouAlternativa = false;
-    for (const cat of catalogos) {
-      let lista: Record<string, unknown>[] = [];
-      try {
-        lista = await ofertasDoCatalogo(cat);
-      } catch (e) {
-        trilha.push(`products/${cat}/items ${statusDe(e)}`);
-      }
-      /* FALLBACK (09/12, tres-problemas): a lista oficial recusa (403) com
-         o token do aplicativo, então a comparação não morre no primeiro
-         catálogo: os candidatos vêm do buy-box da ficha, da busca pública
-         e dos preços frescos guardados — preço e link reais, origem na
-         trilha. Sem candidato nenhum, a comparação segue vazia e diz isso. */
-      if (!lista.length) {
-        const alt = await candidatosDaAlternativa(
+    const listasPorCatalogo = await Promise.all(
+      catalogos.map(async (cat) => {
+        try {
+          return { cat, lista: await ofertasDoCatalogo(cat) };
+        } catch (e) {
+          trilha.push(`products/${cat}/items ${statusDe(e)}`);
+          return { cat, lista: [] as Record<string, unknown>[] };
+        }
+      }),
+    );
+    const alternativasPorCatalogo = await Promise.all(
+      listasPorCatalogo
+        .filter(({ lista }) => !lista.length)
+        .map(async ({ cat }) => ({
           cat,
-          titulo,
-          buyBox.get(cat) ?? null,
-          catalogoPorNome,
-          trilha,
-        );
+          alt: await candidatosDaAlternativa(
+            cat,
+            titulo,
+            buyBox.get(cat) ?? null,
+            catalogoPorNome,
+            trilha,
+          ),
+        })),
+    );
+    const alternativaDe = new Map(
+      alternativasPorCatalogo.map(({ cat, alt }) => [cat, alt] as const),
+    );
+    /* FALLBACK (09/12, tres-problemas): a lista oficial recusa (403) com
+       o token do aplicativo, então a comparação não morre no primeiro
+       catálogo: os candidatos vêm do buy-box da ficha, da busca pública
+       e dos preços frescos guardados — preço e link reais, origem na
+       trilha. Sem candidato nenhum, a comparação segue vazia e diz isso. */
+    for (const { cat, lista } of listasPorCatalogo) {
+      if (!lista.length) {
+        const alt = alternativaDe.get(cat) ?? [];
         if (alt.length) usouAlternativa = true;
         for (const c of alt)
           if (!candidatos.some((x) => x.item === c.item)) candidatos.push(c);

@@ -4516,6 +4516,11 @@ async function atenderPedidos() {
           /* Registro da busca fora do catalogo, para conferir de longe. */
           let buscaFora = { rodou: false, motivo: null, vistos: 0 };
           let apiAchou = false;
+          /* RESPOSTA RAPIDA (09/12, Weslei: menos de 10 s): na volta 1, quando
+             o servidor ja achou lojas, a busca de reserva (ler paginas de
+             busca) nao segura a resposta: ela fica para a segunda volta, que
+             enriquece o resultado que o cliente ja esta vendo. */
+          let reservaAdiada = false;
           let verificacaoIA = null;
           /* 1 = atendimento normal; 2 e 3 = segunda volta (comparacao refeita
              depois que o cliente ja recebeu o resultado). */
@@ -4537,6 +4542,7 @@ async function atenderPedidos() {
           referencias = []; parecidos = []; freteAqui = null; buscaFora = { rodou: false, motivo: null, vistos: 0 };
           cepDestino = null; custoFreteAqui = null;
           apiAchou = false; verificacaoIA = null; ultimaLeitura = null;
+          reservaAdiada = false;
           {
             if (volta === 1) marcarEtapa(sincToken, p.id, 'outras_lojas');
             procurouOutra = true;
@@ -4597,7 +4603,15 @@ async function atenderPedidos() {
             /* SEM TETO DIARIO (Weslei, 25/09): o teto era da fila de cupons; a
                busca do cliente roda sempre. Fica so o freio de captcha /
                trafego suspeito (pausaLeitura), e o ritmo de um pedido por vez. */
-            if (a.ok && (anonima || !pausaLeitura)) {
+            /* RESPOSTA RAPIDA (09/12): na volta 1, com o servidor ja tendo
+               achado lojas, a reserva nao roda agora: o cliente recebe o
+               resultado do servidor e a reserva enriquece na segunda volta.
+               Sem loja do servidor, a reserva e a unica fonte e roda aqui. */
+            const pularReserva = volta === 1 && apiAchou;
+            if (pularReserva) {
+              reservaAdiada = true;
+              buscaFora.motivo = 'adiada para a segunda volta: o servidor ja achou lojas';
+            } else if (a.ok && (anonima || !pausaLeitura)) {
               /* 2. Reserva: a API nao achou o produto em ficha de catalogo.
                     Le a busca do Mercado Livre como uma pessoa faria, com
                     teto diario (LEITURA_RESERVA_POR_DIA). */
@@ -4721,7 +4735,11 @@ async function atenderPedidos() {
               const doItem = x => (x && (x.item || itemDoUrl(x.url || ''))) || null;
               const lista = [...alts, ...referencias, ...parecidos];
               const itens = [...new Set([itemColado, ...lista.map(doItem)].filter(Boolean))].slice(0, 24);
-              const fr = itens.length ? await comPrazo(freteNoServidor(sincToken, p.id, itens), 9000, null) : null;
+              /* RESPOSTA RAPIDA (09/12): na volta 1, com lojas do servidor,
+                 o frete por CEP espera no maximo 3 s; o valor completo chega
+                 na segunda volta. Sem loja do servidor, o teto segue 9 s. */
+              const tetoFrete = volta === 1 && apiAchou ? 3000 : 9000;
+              const fr = itens.length ? await comPrazo(freteNoServidor(sincToken, p.id, itens), tetoFrete, null) : null;
               if (fr && fr.cep) {
                 cepDestino = fr.cep;
                 const f = fr.fretes || {};
@@ -5069,6 +5087,12 @@ async function atenderPedidos() {
              o cliente recebe o resultado agora (1 minuto) e a comparacao e
              refeita logo em seguida, atualizando a tela dele. */
           const analiseCompleta = () => {
+            /* RESPOSTA RAPIDA (09/12): a reserva adiada para a segunda volta
+               deixa a volta 1 incompleta de proposito — este teste vem antes
+               do atalho de "achou loja", senao a segunda volta nunca rodaria:
+               o cliente ve o resultado do servidor agora e a tela atualiza
+               sozinha quando a reserva terminar. */
+            if (reservaAdiada) return false;
             if (outras.length) return true;
             if (outraFalhou) return false;
             if (!procurouOutra) return false;
