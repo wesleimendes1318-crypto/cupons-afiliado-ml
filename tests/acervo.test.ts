@@ -22,6 +22,15 @@ describe("acervo", () => {
     expect(tituloCombina("tênis feminino", "Sandália Feminina")).toBe(false);
   });
 
+  test("plural ending in -es matches the singular title (09/12, busca viva)", () => {
+    expect(tituloCombina("desumidificadores", "Desumidificador Elétrico Homtronics 600 mL")).toBe(true);
+    expect(tituloCombina("umidificadores", "Umidificador de Ar Komeco Antimofo")).toBe(true);
+    expect(tituloCombina("ventiladores", "Ventilador de Mesa Mondial 40 cm")).toBe(true);
+    expect(tituloCombina("liquidificadores", "Liquidificador Philips 2 Litros")).toBe(true);
+    expect(tituloCombina("aspiradores", "Aspirador de Pó Electrolux")).toBe(true);
+    expect(tituloCombina("desumidificadores", "Umidificador de Ar")).toBe(false);
+  });
+
   test("garimpo find uses the price of the listing the link opens", () => {
     const url = "https://www.mercadolivre.com.br/p/MLB123?pdp_filters=item_id%3AMLB456";
     const r = achadoDoGarimpo({ titulo: "Tênis", imagem: null, preco: "99.9", url_produto: url, frete_gratis: true });

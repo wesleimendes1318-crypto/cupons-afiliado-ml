@@ -13,7 +13,7 @@
       regras de sempre (mesmo produto, qualidade, desconto real, afiliado).
    O site não mostra link de compra aqui: o botão abre a comparação, que
    gera o link de afiliado. Textos públicos não citam IA. */
-import { ACERVO_HORAS, curinga } from "@/lib/acervo";
+import { ACERVO_HORAS, curinga, lerDoEmAlta } from "@/lib/acervo";
 import { curarResultados } from "@/lib/curadoria";
 import { ampliarDominios, DOMINIOS_CALCADOS, soCalcados } from "@/lib/familias-dominio";
 import { ErroApiMl, mlGet, mlGetPublico } from "@/lib/ml-api";
@@ -734,6 +734,77 @@ export async function buscarNaBuscaPublica(
   return saida;
 }
 
+/* BUSCA VIVA (09/12, categoria zerada): the live fallback every surface
+   shares — text search, category pages, secret santa, showcases — when the
+   stock is empty and the search legs come back short. The two search
+   endpoints are both refused now (authenticated /products/search has no
+   buy-box winner for most products and the offers read is 403; the public
+   /sites/MLB/search answers 403 to the server), so the page cannot depend
+   on either. What still answers is the catalog read by id (/products/{id},
+   200 with the account token): the seeds come from the best-seller index
+   (em_alta_catalogo, ~14 mil products — the stored price is stale since
+   23/11 and is never served, the id only seeds the live read), each seed
+   is read live in parallel (6 at a time, at most 12 seeds per search) and
+   only a seed whose live read carries a buy-box winner becomes a priced
+   card — never an invented price, never a priceless card. Same range,
+   floor, fake and type shields as the other legs. A refusal here is just
+   [], never a throw up the stack. */
+export type FallbackVivoOpcoes = {
+  precoMin?: number | null | undefined;
+  precoMax?: number | null | undefined;
+  pisoPreco?: number | null | undefined;
+  tipo?: string | null | undefined;
+  rejeitar?: ((nome: string) => boolean) | undefined;
+};
+
+/** Pure mapping of live catalog reads to priced cards (no network). */
+export function cardsDoFallbackVivo(
+  sementes: Array<{ produto: string; nome: string }>,
+  fichas: Array<ProdutoDoCatalogo | null>,
+  opcoes: FallbackVivoOpcoes = {},
+): ResultadoBusca[] {
+  const vistos = new Set<string>();
+  const saida: ResultadoBusca[] = [];
+  sementes.forEach((s, k) => {
+    const ficha = fichas[k];
+    if (!ficha) return;
+    const r = ofertaDoBuyBox({ ...ficha, id: s.produto });
+    if (!r) return;
+    if (vistos.has(r.produto)) return;
+    if (pareceFalso(r.nome) || opcoes.rejeitar?.(r.nome)) return;
+    if (opcoes.tipo && !nomeTemOTipo(r.nome, opcoes.tipo)) return;
+    if (opcoes.precoMax && r.preco && r.preco > opcoes.precoMax * 1.05) return;
+    if (opcoes.precoMin && r.preco && r.preco < opcoes.precoMin * 0.95) return;
+    if (opcoes.pisoPreco && r.preco && r.preco < opcoes.pisoPreco) return;
+    vistos.add(r.produto);
+    saida.push(r);
+  });
+  return saida;
+}
+
+export async function buscarFallbackVivo(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  db: any,
+  buscas: string[],
+  opcoes: FallbackVivoOpcoes = {},
+  lerFicha: (id: string) => Promise<ProdutoDoCatalogo | null> = fichaDoCatalogo,
+): Promise<ResultadoBusca[]> {
+  if (!db) return [];
+  const sementes: Array<{ produto: string; nome: string }> = [];
+  for (const b of buscas.slice(0, 2)) {
+    const lidas = await lerDoEmAlta(db, b, 12).catch(() => []);
+    for (const s of lidas) {
+      if (sementes.some((x) => x.produto === s.produto)) continue;
+      sementes.push({ produto: s.produto, nome: s.nome });
+      if (sementes.length >= 12) break;
+    }
+    if (sementes.length >= 12) break;
+  }
+  if (!sementes.length) return [];
+  const fichas = await emParalelo(sementes, 6, (s) => lerFicha(s.produto));
+  return cardsDoFallbackVivo(sementes, fichas, opcoes);
+}
+
 /* 27/11 (Weslei: "muito mais resultados"): the catalog search takes up to 50
    per read (checked live 27/11: limit=50 answers 200). The 1st page aims at
    40 cards and each "Carregar mais" at 24; never below 20 when the catalog
@@ -952,6 +1023,10 @@ export async function buscaGuiada(
     previa?: boolean;
     /** Instant stage (08/11): own stock only (database, no catalog read), < 1 s. */
     instantaneo?: boolean;
+    /** Admin database handle (09/12, busca viva): without it the live
+        fallback cannot read the best-seller seeds, so the page stays short. */
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    db?: any;
   } = {},
 ) {
   /* 11/11 ("air fayer mondial"): a mistyped type or brand is read as the real
@@ -1268,6 +1343,21 @@ export async function buscaGuiada(
       }).catch(() => []),
     );
   }
+  /* BUSCA VIVA (09/12, categoria zerada): the same fallback for every
+     surface — when the page is still short, the best-seller seeds resolve
+     live by id. Needs the admin handle; without it the page stays as the
+     legs left it. */
+  if (pagina === 0 && achados.length < MINIMO_RESULTADOS && anterior.db) {
+    juntar(
+      await buscarFallbackVivo(anterior.db, intencao.buscas, {
+        precoMin: opcoes.precoMin,
+        precoMax: opcoes.precoMax,
+        pisoPreco: opcoes.pisoPreco,
+        tipo: tipoDoProduto(q) || null,
+        rejeitar: opcoes.rejeitar,
+      }).catch(() => []),
+    );
+  }
   /* BRAND NOT ON ML (Weslei, 08/11: "insider camiseta" came back empty; the
      brand sells off ML). Same type without the brand, every other shield
      (type, kids, gender, fakes) kept, and the notice says so. */
@@ -1486,7 +1576,16 @@ export async function dominiosPrevistos(titulo: string): Promise<Set<string> | n
     frase; o título limpo (tipo, marca, modelo) vai ao catálogo e só entra
     produto da MESMA categoria prevista para o título (ou, sem previsão, com
     o tipo do produto no nome). */
-export async function buscarMesmoProduto(titulo: string, pagina = 0) {
+export async function buscarMesmoProduto(
+  titulo: string,
+  pagina = 0,
+  opcoes: {
+    /** Admin database handle (09/12, busca viva): without it the live
+        fallback cannot read the best-seller seeds. */
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    db?: any;
+  } = {},
+) {
   /* 4 a 6 palavras-chave + formato, material e capacidade (11/10). */
   const longo = termoDoProduto(titulo, 6);
   const curto = termoDoProduto(titulo, 4);
@@ -1512,6 +1611,19 @@ export async function buscarMesmoProduto(titulo: string, pagina = 0) {
     }).catch(() => []);
     const vistos = new Set(resultados.map((r) => r.produto));
     for (const r of publicos) {
+      if (vistos.has(r.produto)) continue;
+      vistos.add(r.produto);
+      resultados.push(r);
+    }
+  }
+  /* BUSCA VIVA (09/12): same fallback — the best-seller seeds resolve live
+     by id when the page is still short. */
+  if (buscas.length && resultados.length < 8 && opcoes.db) {
+    const vivos = await buscarFallbackVivo(opcoes.db, buscas, {
+      tipo: tipoDoProduto(titulo) || null,
+    }).catch(() => []);
+    const vistos = new Set(resultados.map((r) => r.produto));
+    for (const r of vivos) {
       if (vistos.has(r.produto)) continue;
       vistos.add(r.produto);
       resultados.push(r);

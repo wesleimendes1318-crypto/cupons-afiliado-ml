@@ -163,7 +163,7 @@ export const Route = createFileRoute("/api/public/buscar")({
           };
           try {
             if (modoProduto) {
-              const r = await buscarMesmoProduto(entrada.q, pagina);
+              const r = await buscarMesmoProduto(entrada.q, pagina, { db });
               achado = {
                 intencao: { buscas: r.buscas, precoMin: null, precoMax: null, resumo: "" },
                 resultados: r.resultados,
@@ -197,8 +197,9 @@ export const Route = createFileRoute("/api/public/buscar")({
                         ...(entrada.vistos ?? []),
                       ],
                       cursor: entrada.cursor,
+                      db,
                     }
-                  : { excluir: entrada.vistos ?? [], cursor: entrada.cursor },
+                  : { excluir: entrada.vistos ?? [], cursor: entrada.cursor, db },
               );
             }
           } catch {

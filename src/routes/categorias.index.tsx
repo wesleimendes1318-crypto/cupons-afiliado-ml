@@ -42,11 +42,12 @@ export const TOM_CATEGORIA: Record<string, string> = {
 };
 
 export const Route = createFileRoute("/categorias/")({
-  /* Contagem por nó (27/10): departamento e subcategoria sem produto não
-     aparecem. Sem contagem (falha de leitura), mostra todos sem número. */
+  /* Contagem por nó (27/10; 09/12: viva, sem a janela do índice parado):
+     departamento e subcategoria sem produto não aparecem. Sem contagem
+     (falha de leitura), mostra todos sem número. */
   loader: async () => {
     try {
-      const { data } = await supabase.rpc("em_alta_contagem_nos" as never);
+      const { data } = await supabase.rpc("em_alta_contagem_viva" as never);
       if (!Array.isArray(data)) return { contagem: null };
       return {
         contagem: Object.fromEntries(

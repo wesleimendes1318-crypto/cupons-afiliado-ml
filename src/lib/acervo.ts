@@ -228,7 +228,12 @@ export function tituloCombina(termo: string, titulo: string): boolean {
   const palavras = sem(termo)
     .split(" ")
     .filter((w) => w.length > 2 && !PALAVRAS_VAZIAS.has(w));
-  return palavras.length > 0 && palavras.every((w) => t.includes(` ${w.replace(/s$/, "")}`));
+  /* 09/12 (busca viva): the stem drops "es" too, like nomeTemOTipo does —
+     stripping only "s" left "desumidificadore", which never appears in a
+     title ("desumidificador"), so every "-ores" plural (ventiladores,
+     liquidificadores, aspiradores...) matched nothing in the stock and
+     seed reads and the page came back empty. */
+  return palavras.length > 0 && palavras.every((w) => t.includes(` ${w.replace(/(es|s)$/, "")}`));
 }
 
 export function achadoDoGarimpo(l: LinhaVisto): ResultadoBusca | null {
