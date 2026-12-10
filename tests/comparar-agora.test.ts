@@ -297,3 +297,51 @@ test("lista oficial recusada (403): o fallback da alternativa responde com o buy
     globalThis.fetch = originalFetch;
   }
 });
+
+test("lista oficial recusada (403) e sem buy-box (variantes, como o Echo Dot 5): a busca pública responde", async () => {
+  const original = FICHA.buy_box_winner;
+  (FICHA as { buy_box_winner: unknown }).buy_box_winner = null;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (entrada: RequestInfo | URL) => {
+    const u = String(entrada);
+    if (/\/products\/MLB\d+\/items/.test(u)) return new Response("{}", { status: 403 });
+    if (/\/sites\/MLB\/search/.test(u))
+      return Response.json({
+        results: [
+          {
+            id: "MLB7811771900",
+            catalog_product_id: "MLB88888888",
+            title: "Ar Condicionado LG Inverter 12.000 Btus Frio",
+            price: 2250,
+            condition: "new",
+            thumbnail: "https://http2.mlstatic.com/D_NQ_NP_123-O.jpg",
+            seller: { id: 2 },
+            shipping: { free_shipping: true },
+            official_store_id: null,
+            tags: [],
+          },
+        ],
+      });
+    if (/\/products\/MLB\d+/.test(u)) return Response.json(FICHA);
+    if (/\/users\/\d+/.test(u)) return Response.json({ nickname: "LOJA" });
+    return new Response("{}", { status: 404 });
+  }) as typeof fetch;
+  try {
+    /* RESPOSTA RÁPIDA 2 (09/12): o Echo Dot 5 tem variantes e a ficha não
+       traz buy-box. Sem a busca pública, o caminho só-servidor devolvia
+       ok:false aqui e a primeira pintura da corrida servidor-primeiro não
+       existia — a tela ficava presa na extensão. */
+    const r = await compararAgora(
+      "https://www.mercadolivre.com.br/ar-condicionado-lg/p/MLB88888888",
+    );
+    assert.equal(r.ok, true);
+    if (!r.ok) return;
+    const a = r.analise as { preco: number; modoServidor: boolean; referencias: unknown[] };
+    assert.equal(a.preco, 2250);
+    assert.equal(a.modoServidor, true);
+    assert.equal(a.referencias.length, 0);
+  } finally {
+    (FICHA as { buy_box_winner: unknown }).buy_box_winner = original;
+    globalThis.fetch = originalFetch;
+  }
+});

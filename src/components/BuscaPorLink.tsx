@@ -572,6 +572,10 @@ type Analise = {
      (segunda volta); a tela continua se atualizando. */
   completa?: boolean | null;
   final?: boolean | null;
+  /* parcial: a volta 1 da extensão gravou o resultado antes de completar
+     detalhes, conferir por foto e gerar os links das outras lojas; o resto
+     chega na segunda escrita e a tela atualiza sozinha. */
+  parcial?: boolean | null;
   voltas?: number | null;
   /* true = os links de afiliado das outras linhas ainda estão sendo gerados
      (a tela continua se atualizando). */
@@ -1160,6 +1164,11 @@ export default function BuscaPorLink({
   const [motivo, setMotivo] = useState<string | null>(null);
   const [inicio, setInicio] = useState(() => Date.now());
   const [estimativa, setEstimativa] = useState<Estimativa>(null);
+  /* RESPOSTA RÁPIDA 2 (09/12, Weslei: menos de 10 s): a previsão de ~42 s é
+     o percentil 75 do caminho da extensão. Enquanto a comparação pelo
+     servidor (cerca de 4 s) ainda pode responder, a tela mostra só o tempo
+     decorrido; a previsão longa só aparece quando o servidor já ficou fora. */
+  const [servidorFora, setServidorFora] = useState(false);
   const [completando, setCompletando] = useState(false);
   const [historico, setHistorico] = useState<ItemHistorico[]>([]);
   useEffect(() => setHistorico(lerHistorico()), []);
@@ -1277,6 +1286,7 @@ export default function BuscaPorLink({
       setDemorando(false);
       setMotivo(null);
       setCompletando(false);
+      setServidorFora(false);
       setOutraLoja(null);
       setSemFicha(null);
       const vez = ++identificacao.current;
@@ -1529,6 +1539,38 @@ export default function BuscaPorLink({
         if (prontoEm == null) void pelaListaOficial();
       }, LIMITE_MS);
       consultar();
+
+      /* RESPOSTA RÁPIDA 2 (09/12, Weslei: menos de 10 s): o servidor compara
+         em cerca de 4 s e a extensão leva cerca de 42 s. Dispara a comparação
+         pelo servidor EM PARALELO com o pedido: se ela responder antes da
+         extensão, a tela mostra o resultado na hora e a extensão só enriquece
+         depois (cupom, frete por CEP, lojas da reserva, conferência por
+         foto). A consulta ao pedido continua: quando a análise da extensão
+         chegar e mudar o resultado, a tela atualiza sozinha. Sem tocar nos
+         timers: o prazo de 4 minutos e a queda para o servidor continuam
+         valendo para o caso de a extensão não entregar nada. */
+      void (async () => {
+        const r = await compararPeloServidor(limpo);
+        if (identificacao.current !== vez || atual.current !== id) return;
+        if (!r?.ok) {
+          setServidorFora(true);
+          return;
+        }
+        if (prontoEm != null) return; // a extensão já entregou
+        setMotivo(null);
+        setErro(null);
+        setCompletando(true);
+        setPedido({
+          status: "pronto",
+          link: soAfiliado(r.link, alvo),
+          codigo: null,
+          erro: null,
+          analise: analiseSoComAfiliado(r.analise, alvo),
+          comparado_em: r.comparadoEm,
+        });
+        setFase("pronto");
+        prontoEm = Date.now();
+      })();
     },
     [limparTimers, gravarNoEndereco],
   );
@@ -1967,7 +2009,7 @@ export default function BuscaPorLink({
           fase={fase}
           demorando={demorando}
           inicio={inicio}
-          estimativa={estimativa}
+          estimativa={servidorFora ? estimativa : null}
           link={urlDoPedido.current ?? url}
           cep={regiao && !regiao.padrao ? regiao.cep : null}
         />
