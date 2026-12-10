@@ -1,8 +1,14 @@
 import { cabeNaFaixa } from "@/lib/amigo-secreto-busca";
 import { guardarNoAcervo, lerDoEmAlta } from "@/lib/acervo";
-import { emParalelo, ofertaDoBuyBox, type ProdutoDoCatalogo } from "@/lib/busca-guiada";
+import {
+  buscarNaBuscaPublica,
+  emParalelo,
+  ofertaDoBuyBox,
+  type ProdutoDoCatalogo,
+} from "@/lib/busca-guiada";
 import { mlGet } from "@/lib/ml-api";
 import { gravarPrecosRobo } from "@/lib/precos-robo";
+import { tipoDoProduto } from "@/lib/termo-busca";
 
 /* ALTERNATIVE FEED (09/12): the offers read stays 403 (app policy) even
    with the renewed connection, so the daily garimpo cannot restock from
@@ -45,11 +51,27 @@ export async function garimpoAlternativo(
   const fichas = await emParalelo(sementes, 6, async (s) =>
     mlGet<ProdutoDoCatalogo>(`/products/${s.produto}`).catch(() => null),
   );
-  const bons = fichas
+  const bons0 = fichas
     .filter((f): f is ProdutoDoCatalogo => f != null)
     .map((f) => ofertaDoBuyBox(f))
     .filter((r): r is NonNullable<typeof r> => r != null)
     .filter((r) => cabeNaFaixa(r, opcoes.precoMin, opcoes.precoMax, opcoes.freteACalcular === true));
+  /* PUBLIC SEARCH (09/12, tres-problemas): products with variants have no
+     buy-box winner, so the catalog leg comes back empty for whole terms
+     (men's clothes, action figures). The public search has real listings
+     for them; same range shield, stored through the same path (precos_robo
+     always; acervo only with a known shipping answer). */
+  let bons = bons0;
+  if (!bons.length) {
+    const publicos = await buscarNaBuscaPublica([termo], {
+      precoMin: opcoes.precoMin,
+      precoMax: opcoes.precoMax,
+      tipo: tipoDoProduto(termo) || null,
+    }).catch(() => []);
+    bons = publicos.filter((r) =>
+      cabeNaFaixa(r, opcoes.precoMin, opcoes.precoMax, opcoes.freteACalcular === true),
+    );
+  }
   if (!bons.length) return { precos: 0, guardados: 0 };
   const precos = await gravarPrecosRobo(
     db,

@@ -108,15 +108,18 @@ export function estadoDoTermo(frescos: number, lidoEm: string | null, agora = Da
   return "ok";
 }
 
-/** Source health from what it delivered, plus the API's last error. */
+/** Source health from what it delivered, plus the API's last error.
+    Unknown origin wins over the 403 signal: without origin discrimination
+    the audit cannot blame the API for unattributed rows, it can only say
+    it does not know yet (apply migration 20261209230000). */
 export function estadoDaFonte(
   frescos: number,
   opcoes: { origemConhecida: boolean; erro403Recente: boolean },
 ): { estado: EstadoFonte; detalhe: string } {
-  if (opcoes.erro403Recente)
-    return { estado: "parada", detalhe: "a API recusou (403) nos últimos 30 min" };
   if (!opcoes.origemConhecida)
     return { estado: "sem_dados", detalhe: "origem ainda não discriminada (aplicar a migration 20261209230000)" };
+  if (opcoes.erro403Recente)
+    return { estado: "parada", detalhe: "a API recusou (403) nos últimos 30 min" };
   if (frescos > 0) return { estado: "entregando", detalhe: `${frescos} entregas frescas` };
   return { estado: "parada", detalhe: "nenhuma entrega fresca na janela" };
 }
@@ -291,10 +294,16 @@ export async function auditarEstoque(db: Db, agoraMs = Date.now()): Promise<Audi
     categorias.set(t.categoria, c);
   }
 
-  /* Sources. */
+  /* Sources. The 403 recency is measured against the audit's own clock
+     (agoraMs), not the wall clock: a future error (a later run's state, or
+     a test's fixed clock) is not "recent" for this audit. */
   const ultimoErro = ultimoErroMl();
+  const quandoErro = ultimoErro ? Date.parse(ultimoErro.quando) : NaN;
   const erro403Recente =
-    ultimoErro?.status === 403 && Date.now() - Date.parse(ultimoErro.quando) < ERRO_API_RECENTE_MS;
+    ultimoErro?.status === 403 &&
+    Number.isFinite(quandoErro) &&
+    quandoErro <= agoraMs &&
+    agoraMs - quandoErro < ERRO_API_RECENTE_MS;
   const frescosDe = (o: OrigemOferta) => (porOrigem.get(o)?.n ?? 0) + (precosPorOrigem.get(o)?.n ?? 0);
   const ultimaDe = (o: OrigemOferta) => {
     const a = porOrigem.get(o)?.ultima ?? null;

@@ -16,7 +16,7 @@
 import { ACERVO_HORAS, curinga } from "@/lib/acervo";
 import { curarResultados } from "@/lib/curadoria";
 import { ampliarDominios, DOMINIOS_CALCADOS, soCalcados } from "@/lib/familias-dominio";
-import { ErroApiMl, mlGet } from "@/lib/ml-api";
+import { ErroApiMl, mlGet, mlGetPublico } from "@/lib/ml-api";
 import { formasDoTipo, nomeTemOTipo, termoDoProduto, tipoDoProduto } from "@/lib/termo-busca";
 import {
   acessorioDoPedido,
@@ -62,6 +62,9 @@ export type ResultadoBusca = {
   voltagem?: Voltagem | null;
   /** Oferta internacional (tags cbt_* da lista oficial): tributos não lidos. */
   internacional?: boolean;
+  /** Vendedor do anúncio (só a busca pública o traz; sem ele, null). A
+      comparação usa para agrupar por loja e buscar o cupom dela. */
+  sellerId?: number | null;
 };
 
 /** Economia medida: mediana das outras ofertas novas menos o preço. */
@@ -592,6 +595,115 @@ export async function buscarNoCatalogo(
   return resultados;
 }
 
+/* BUSCA PÚBLICA (09/12, tres-problemas): the public search endpoint
+   (/sites/MLB/search) needs no token, and the app token is exactly what
+   the policy agent refuses there — with the token it answers 403, without
+   it the public endpoint answers. It is the fallback when the authenticated
+   legs come back empty: it returns real listings (price, seller, shipping)
+   for the exact catalog product, including products with variants, whose
+   catalog read carries no buy-box winner. Same shields as the catalog
+   (fake, type, range, floor), one card per product, never invented: a
+   listing without a catalog product id cannot be matched to the exact
+   product, so it never enters. At most 2 reads per search, only when the
+   authenticated legs left the page short. */
+type AnuncioBuscaPublica = {
+  id?: string;
+  title?: string;
+  price?: number;
+  thumbnail?: string;
+  seller?: { id?: number };
+  shipping?: { free_shipping?: boolean };
+  catalog_product_id?: string | null;
+  official_store_id?: number | null;
+  condition?: string;
+  tags?: string[];
+};
+
+/** Pure mapping of a public search payload to priced cards. */
+export function resultadosDaBuscaPublica(
+  payload: { results?: AnuncioBuscaPublica[] } | null,
+  opcoes: {
+    precoMin?: number | null | undefined;
+    precoMax?: number | null | undefined;
+    pisoPreco?: number | null | undefined;
+    tipo?: string | null | undefined;
+    rejeitar?: ((nome: string) => boolean) | undefined;
+  } = {},
+): ResultadoBusca[] {
+  const lista = Array.isArray(payload?.results) ? payload!.results! : [];
+  const porProduto = new Map<string, AnuncioBuscaPublica[]>();
+  for (const a of lista) {
+    const produto = String(a.catalog_product_id ?? "").toUpperCase();
+    const item = String(a.id ?? "").toUpperCase();
+    const nome = String(a.title ?? "").slice(0, 120);
+    const preco = num(a.price);
+    if (!/^MLB\d+$/.test(produto) || !/^MLB\d+$/.test(item)) continue;
+    if (a.condition !== "new" || preco == null || !(preco > 0)) continue;
+    if (pareceFalso(nome) || opcoes.rejeitar?.(nome)) continue;
+    if (opcoes.tipo && !nomeTemOTipo(nome, opcoes.tipo)) continue;
+    if (opcoes.precoMax && preco > opcoes.precoMax * 1.05) continue;
+    if (opcoes.precoMin && preco < opcoes.precoMin * 0.95) continue;
+    if (opcoes.pisoPreco && preco < opcoes.pisoPreco) continue;
+    porProduto.set(produto, [...(porProduto.get(produto) ?? []), a]);
+  }
+  /* One card per product: the cheapest listing of that product. The
+     economy is measured against the product's other listings. */
+  const saida: ResultadoBusca[] = [];
+  for (const [produto, anuncios] of porProduto) {
+    const precos = anuncios.map((a) => Number(a.price)).filter((p) => p > 0);
+    const menor = Math.min(...precos);
+    const a = anuncios.find((x) => Number(x.price) === menor)!;
+    const nome = String(a.title ?? "").slice(0, 120);
+    const foto = a.thumbnail ?? null;
+    const outras = precos.filter((p) => p !== menor);
+    saida.push({
+      produto,
+      item: String(a.id ?? "").toUpperCase(),
+      nome,
+      imagem: foto ? foto.replace(/^http:/, "https:") : null,
+      preco: menor,
+      url: `https://www.mercadolivre.com.br/p/${produto}?pdp_filters=item_id%3A${String(a.id ?? "").toUpperCase()}`,
+      freteGratis:
+        typeof a.shipping?.free_shipping === "boolean" ? a.shipping.free_shipping : null,
+      lojaOficial: a.official_store_id != null,
+      economia: economiaEntreOfertas(menor, outras),
+      voltagem: voltagemDoTexto(nome),
+      sellerId: typeof a.seller?.id === "number" ? a.seller.id : null,
+      ...(envioDasTags(a.tags).internacional ? { internacional: true } : {}),
+    });
+  }
+  return saida;
+}
+
+/** Public search, no token: at most 2 reads, a refusal is just []. */
+export async function buscarNaBuscaPublica(
+  buscas: string[],
+  opcoes: {
+    precoMin?: number | null | undefined;
+    precoMax?: number | null | undefined;
+    pisoPreco?: number | null | undefined;
+    tipo?: string | null | undefined;
+    rejeitar?: ((nome: string) => boolean) | undefined;
+  } = {},
+): Promise<ResultadoBusca[]> {
+  const lotes = await Promise.all(
+    buscas.slice(0, 2).map((b) =>
+      mlGetPublico<{ results?: AnuncioBuscaPublica[] }>(
+        `/sites/MLB/search?q=${encodeURIComponent(b)}&limit=20`,
+      ).catch(() => null),
+    ),
+  );
+  const vistos = new Set<string>();
+  const saida: ResultadoBusca[] = [];
+  for (const lote of lotes)
+    for (const r of resultadosDaBuscaPublica(lote, opcoes)) {
+      if (vistos.has(r.produto)) continue;
+      vistos.add(r.produto);
+      saida.push(r);
+    }
+  return saida;
+}
+
 /* 27/11 (Weslei: "muito mais resultados"): the catalog search takes up to 50
    per read (checked live 27/11: limit=50 answers 200). The 1st page aims at
    40 cards and each "Carregar mais" at 24; never below 20 when the catalog
@@ -1072,6 +1184,21 @@ export async function buscaGuiada(
       }).catch(() => []),
     );
   }
+  /* PUBLIC SEARCH (09/12, tres-problemas): the authenticated legs come
+     back empty for products with variants (no buy-box winner) while the
+     public search has real listings. Priced cards from the public endpoint,
+     same shields, only when the page is still short — at most 2 reads. */
+  if (pagina === 0 && achados.length < MINIMO_RESULTADOS) {
+    juntar(
+      await buscarNaBuscaPublica(intencao.buscas, {
+        precoMin: opcoes.precoMin,
+        precoMax: opcoes.precoMax,
+        pisoPreco: opcoes.pisoPreco,
+        tipo: tipoDoProduto(q) || null,
+        rejeitar: opcoes.rejeitar,
+      }).catch(() => []),
+    );
+  }
   /* BRAND NOT ON ML (Weslei, 08/11: "insider camiseta" came back empty; the
      brand sells off ML). Same type without the brand, every other shield
      (type, kids, gender, fakes) kept, and the notice says so. */
@@ -1294,5 +1421,19 @@ export async function buscarMesmoProduto(titulo: string, pagina = 0) {
         aceitarSemOferta: true,
       })
     : [];
+  /* PUBLIC SEARCH (09/12, tres-problemas): same-product candidates that
+     the catalog legs missed (variants without a buy-box winner). Priced
+     cards only, same type shield; at most 2 reads, only when short. */
+  if (buscas.length && resultados.length < 8) {
+    const publicos = await buscarNaBuscaPublica(buscas, {
+      tipo: tipoDoProduto(titulo) || null,
+    }).catch(() => []);
+    const vistos = new Set(resultados.map((r) => r.produto));
+    for (const r of publicos) {
+      if (vistos.has(r.produto)) continue;
+      vistos.add(r.produto);
+      resultados.push(r);
+    }
+  }
   return { buscas, dominios: dominios ? [...dominios] : [], resultados };
 }

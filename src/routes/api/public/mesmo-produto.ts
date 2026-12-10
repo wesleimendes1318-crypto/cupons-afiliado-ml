@@ -85,7 +85,7 @@ export const Route = createFileRoute("/api/public/mesmo-produto")({
       OPTIONS: async ({ request }) => respostaOptions(request),
       /* Abrir no navegador mostra qual versão da comparação está no ar. */
       GET: async ({ request }) =>
-        json(request, { versao: "2026-09-24 14h (comparador, ver na loja, consent mode)" }),
+        json(request, { versao: "2026-12-09 (comparador + alternativa sem a lista oficial)" }),
       POST: async ({ request }) => {
         const daExtensao = await tokenValido(request);
         if (!daExtensao) {
@@ -141,18 +141,32 @@ export const Route = createFileRoute("/api/public/mesmo-produto")({
           }
         }
 
-        const resultado = await compararMesmoProduto(entrada.url, {
-          catalogo: entrada.catalogo ?? null,
-          item: entrada.item ?? null,
-          preco: entrada.preco ?? null,
-          vendedor: entrada.vendedor ?? null,
-          titulo: entrada.titulo ?? null,
-          gtin: entrada.gtin ?? null,
-          marca: entrada.marca ?? null,
-          modelo: entrada.modelo ?? null,
-          catalogoPagina: entrada.catalogoPagina ?? null,
-          variacao: entrada.variacao ?? null,
-        });
+        /* A comparação nunca derruba a rota com 500: um erro fora do motor
+           devolve o mesmo formato de "não achou", para a tela mostrar a
+           mensagem em vez de quebrar. */
+        let resultado;
+        try {
+          resultado = await compararMesmoProduto(entrada.url, {
+            catalogo: entrada.catalogo ?? null,
+            item: entrada.item ?? null,
+            preco: entrada.preco ?? null,
+            vendedor: entrada.vendedor ?? null,
+            titulo: entrada.titulo ?? null,
+            gtin: entrada.gtin ?? null,
+            marca: entrada.marca ?? null,
+            modelo: entrada.modelo ?? null,
+            catalogoPagina: entrada.catalogoPagina ?? null,
+            variacao: entrada.variacao ?? null,
+          });
+        } catch {
+          return json(request, {
+            procurou: false,
+            motivo: "a comparação não respondeu, tente de novo",
+            produto: null,
+            opcoes: [],
+            fonte: "api-oficial",
+          });
+        }
         if (chave) {
           await tabela.upsert({
             chave,
