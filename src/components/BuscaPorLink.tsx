@@ -725,6 +725,23 @@ export function idadeTexto(em: string | null | undefined, agora: number = Date.n
   return `há ${d} ${d === 1 ? "dia" : "dias"}`;
 }
 
+/* ECONOMIA DO HERÓI (09/12, Weslei: tela de resultados): o ganho que abre a
+   tela e o preço de referência riscado (ancoragem). A economia só vale com
+   total dos dois lados e diferença de pelo menos R$ 0,50 (mesma régua do N4);
+   o total de referência aparece mesmo com diferença menor, para o olho medir
+   o ganho sem rolar a tela. */
+export function economiaDoHeroi(
+  vencedora: Opcao,
+  segunda: Opcao | null,
+): { economia: number | null; totalSegunda: number } | null {
+  if (!segunda) return null;
+  const tv = totalDaOpcao(vencedora);
+  const ts = totalDaOpcao(segunda);
+  if (tv == null || ts == null) return null;
+  const dif = Math.round((ts - tv) * 100) / 100;
+  return { economia: dif >= 0.5 ? dif : null, totalSegunda: ts };
+}
+
 /** Linha "por que não a segunda opção", com os mesmos números da decisão:
     total da segunda opção, diferença no total e o prazo. segundaChegaDiasAntes
     é quantos dias ANTES a segunda chega (a vencedora é mais barata, mas mais
@@ -3451,6 +3468,8 @@ function Resultado({
         {temHeroi && vencedorHeroi && decisaoHeroi && (
           <CartaoHeroiMelhorOpcao
             vencedor={vencedorHeroi}
+            segunda={decisaoHeroi.decisao.segundaOpcao}
+            totalLojas={linhasLojas.length}
             motivo={decisaoHeroi.decisao.motivo}
             dispositivo={dispositivo}
             comparadoEm={pedido.comparado_em ?? null}
@@ -4374,6 +4393,8 @@ function MelhorOpcao({
    de sucesso no selo e no botão, sem "IA" nos textos. */
 function CartaoHeroiMelhorOpcao({
   vencedor,
+  segunda = null,
+  totalLojas = 0,
   motivo,
   dispositivo,
   comparadoEm = null,
@@ -4381,6 +4402,8 @@ function CartaoHeroiMelhorOpcao({
   vendedores = null,
 }: {
   vencedor: Opcao;
+  segunda?: Opcao | null;
+  totalLojas?: number;
   motivo: string | null;
   dispositivo: Dispositivo;
   comparadoEm?: string | null;
@@ -4388,6 +4411,13 @@ function CartaoHeroiMelhorOpcao({
   vendedores?: VendedorNaTabela[] | null;
 }) {
   const total = totalDaOpcao(vencedor);
+  /* ANCORAGEM (09/12, Weslei: tela de resultados): o total da segunda opção
+     é o preço de referência visível — o total vencedor ganha sentido ao lado
+     dele, e a diferença vira a economia que abre a tela. */
+  const economiaHeroi = economiaDoHeroi(vencedor, segunda);
+  const totalSegunda = economiaHeroi?.totalSegunda ?? null;
+  const economia = economiaHeroi?.economia ?? null;
+  const precoBotao = total ?? vencedor.preco;
   const hoje = obterHojeBrasilia();
   const dias = diasAtePrazo(vencedor.prazoAte ?? null, hoje);
   /* Frete por confirmar = total estimado (nunca "total" sem o frete). */
@@ -4404,6 +4434,23 @@ function CartaoHeroiMelhorOpcao({
       <span className="inline-flex items-center gap-1 rounded-full bg-success px-2.5 py-1 text-[11px] font-bold text-white">
         <Fogo /> Melhor escolha
       </span>
+      {/* ECONOMIA EM PRIMEIRO (09/12, Weslei: tela de resultados): o ganho do
+          usuário abre a tela, antes do preço e do produto. O mesmo número
+          volta em dois enquadramentos — ganho ("você economiza") e perda
+          ("lá, você paga a mais") — porque a aversão à perda pesa mais que o
+          ganho na decisão. Sem segunda opção com total, não há economia a
+          afirmar e o bloco some, sem inventar número. */}
+      {economia != null && totalSegunda != null && (
+        <div className="mt-3 rounded-2xl bg-success/10 px-3 py-2.5">
+          <p className="text-[15px] font-extrabold leading-snug text-success">
+            Você economiza {brl(economia)}
+          </p>
+          <p className="mt-0.5 text-[13px] leading-snug text-secondary-ink">
+            Na segunda opção, o mesmo produto custa {brl(totalSegunda)} no
+            total — {brl(economia)} a mais.
+          </p>
+        </div>
+      )}
       <div className="mt-3 flex items-start gap-3 sm:gap-4">
         <Foto
           src={vencedor.imagem}
@@ -4449,6 +4496,13 @@ function CartaoHeroiMelhorOpcao({
         </p>
         <p className="text-3xl font-extrabold leading-none tracking-tight tabular-nums">
           {total != null ? brl(total) : brl(vencedor.preco)}
+          {/* ANCORAGEM: o preço de referência riscado ao lado do total, para
+              o olho medir o ganho sem rolar a tela. */}
+          {totalSegunda != null && (
+            <span className="ml-2 align-middle text-lg font-semibold text-secondary-ink line-through">
+              {brl(totalSegunda)}
+            </span>
+          )}
         </p>
         <p className="mt-1.5 text-[13px] leading-snug">
           {vencedor.freteGratis === true ? (
@@ -4492,16 +4546,40 @@ function CartaoHeroiMelhorOpcao({
           </span>
         </p>
       )}
+      {/* CTA (09/12, Weslei: "pense no CTA"): o botão carrega o benefício
+          concreto — o preço que o usuário vai pagar e a economia — em vez do
+          genérico "Comprar com segurança". A cor é o azul da identidade
+          (#0071e3), não o verde de marketplace: o botão é do site, o link é
+          do Weslei (Regra nº 1). Abaixo dele, as provas que tiram o medo de
+          clicar (o que acontece depois do clique e para onde o link leva) e o
+          caminho de quem ainda não está pronto para comprar (ver as outras
+          lojas antes de decidir). */}
       <a
         href={vencedor.link}
         target="_blank"
         rel="noopener noreferrer"
-        className="animate-botao-destaque mt-3 flex w-full items-center justify-center gap-1.5 rounded-full bg-success py-3.5 text-center text-base font-bold text-white shadow-sm transition duration-200 hover:brightness-95 active:scale-[0.99] motion-reduce:transition-none"
+        className="animate-botao-destaque mt-3 flex w-full items-center justify-center gap-1.5 rounded-full bg-[#0071e3] py-3.5 text-center text-base font-bold text-white shadow-sm transition duration-200 hover:bg-[#0063c8] active:scale-[0.99] motion-reduce:transition-none"
       >
         <ShieldCheck className="size-4" aria-hidden="true" />
-        {textoDoBotao(dispositivo, "Comprar com segurança")}
+        {textoDoBotao(dispositivo, `Comprar por ${brl(precoBotao)}`)}
       </a>
+      {economia != null && (
+        <p className="mt-1.5 text-center text-xs font-semibold text-success">
+          Você economiza {brl(economia)} em relação à segunda opção
+        </p>
+      )}
       <AvisoDoBotao d={dispositivo} />
+      {/* CTA SECUNDÁRIO: quem ainda não está pronto para comprar compara
+          antes de decidir — rola para a tabela de lojas, sem sair da tela.
+          Só aparece quando há outra loja para ver. */}
+      {totalLojas > 1 && (
+        <a
+          href="#secao-lojas"
+          className="mt-2 flex w-full items-center justify-center rounded-full border border-border py-2.5 text-sm font-semibold text-[#0071e3] transition duration-200 hover:bg-white active:scale-[0.99]"
+        >
+          Ver as outras {totalLojas - 1} {totalLojas - 1 === 1 ? "loja" : "lojas"}
+        </a>
+      )}
       <p className="mt-2 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-center text-xs text-secondary-ink">
         <span>Comparado {idadeTexto(comparadoEm)}</span>
         {tentar && (

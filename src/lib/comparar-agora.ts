@@ -26,13 +26,19 @@ import {
 } from "@/lib/afiliado";
 import { resolverEncurtado } from "@/lib/identificar-link";
 import { mlGet } from "@/lib/ml-api";
-import { apelidos, freteDaOferta, idsDoLink, ofertasDoCatalogo } from "@/lib/mesmo-produto";
+import { apelidos, candidatosDaAlternativa, freteDaOferta, idsDoLink, ofertasDoCatalogo } from "@/lib/mesmo-produto";
 import { precoMuitoAbaixo } from "@/lib/preco-suspeito";
 
 type Ficha = {
   name?: string;
   pictures?: { url?: string; secure_url?: string }[];
-  buy_box_winner?: { item_id?: string } | null;
+  buy_box_winner?: {
+    item_id?: string;
+    price?: number;
+    seller_id?: number;
+    shipping?: { free_shipping?: boolean; cost?: number };
+    official_store_id?: number | null;
+  } | null;
 };
 
 type Oferta = {
@@ -118,11 +124,32 @@ export async function compararAgora(entrada: string): Promise<ResultadoAgora> {
   const catalogo = ids.catalogo;
   if (!catalogo) return { ok: false, termo, perfil };
 
+  const trilha: string[] = [];
   const [ficha, lista] = await Promise.all([
     mlGet<Ficha>(`/products/${catalogo}`).catch(() => null),
     ofertasDoCatalogo(catalogo).catch(() => [] as Record<string, unknown>[]),
   ]);
-  const ofertas = lista.map(ofertaDaLista).filter((o): o is Oferta => o != null);
+  let ofertas = lista.map(ofertaDaLista).filter((o): o is Oferta => o != null);
+  /* FALLBACK (09/12, rapidez): a lista oficial recusa (403) com o token do
+     aplicativo — a comparação não morre. Os candidatos vêm da mesma perna
+     alternativa do mesmo-produto: buy-box da ficha, busca pública e preços
+     frescos guardados. Sem ela, o caminho só-servidor devolvia ok:false. */
+  if (!ofertas.length && ficha?.name) {
+    const alt = await candidatosDaAlternativa(
+      catalogo,
+      ficha.name,
+      ficha.buy_box_winner ?? null,
+      false,
+      trilha,
+    ).catch(() => []);
+    ofertas = alt.map((c) => ({
+      item: c.item,
+      preco: c.preco,
+      sellerId: c.sellerId,
+      freteGratis: c.freteGratis,
+      lojaOficial: c.lojaOficial,
+    }));
+  }
   if (!ficha?.name || !ofertas.length) return { ok: false, termo: ficha?.name ?? termo, perfil };
 
   /* A oferta que o cliente estava vendo: o anúncio do link; sem ele, a
@@ -154,7 +181,6 @@ export async function compararAgora(entrada: string): Promise<ResultadoAgora> {
   }
   const outras = [...porLoja.values()].sort((a, b) => a.preco - b.preco).slice(0, MAX_LOJAS);
 
-  const trilha: string[] = [];
   /* B4-servidor (09/12): os códigos do Weslei, lidos uma vez por chamada. */
   const codigos = await carregarCodigosAfiliado();
   const [nomes, links] = await Promise.all([

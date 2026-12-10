@@ -261,3 +261,39 @@ test("link sem ficha de catálogo: devolve o nome do endereço para a busca", as
   if (r.ok) return;
   assert.match(r.termo ?? "", /capinha silicone iphone 15/i);
 });
+
+test("lista oficial recusada (403): o fallback da alternativa responde com o buy-box da ficha", async () => {
+  const original = FICHA.buy_box_winner;
+  (FICHA as { buy_box_winner: unknown }).buy_box_winner = {
+    item_id: "MLB7811771900",
+    price: 2400,
+    seller_id: 5,
+    shipping: { free_shipping: true },
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (entrada: RequestInfo | URL) => {
+    const u = String(entrada);
+    if (/\/products\/MLB\d+\/items/.test(u)) return new Response("{}", { status: 403 });
+    if (/\/products\/MLB\d+/.test(u)) return Response.json(FICHA);
+    if (/\/users\/\d+/.test(u)) return Response.json({ nickname: "LOJA" });
+    return new Response("{}", { status: 404 });
+  }) as typeof fetch;
+  try {
+    /* Catálogo diferente dos outros testes do arquivo: o cache de ofertas
+       (5 min) não pode devolver a lista do teste anterior. */
+    const r = await compararAgora(
+      "https://www.mercadolivre.com.br/ar-condicionado-lg/p/MLB99999999",
+    );
+    /* Antes do fallback (09/12), o caminho só-servidor devolvia ok:false
+       aqui — a comparação morria na lista oficial recusada. */
+    assert.equal(r.ok, true);
+    if (!r.ok) return;
+    const a = r.analise as { preco: number; modoServidor: boolean; referencias: unknown[] };
+    assert.equal(a.preco, 2400);
+    assert.equal(a.modoServidor, true);
+    assert.equal(a.referencias.length, 0);
+  } finally {
+    (FICHA as { buy_box_winner: unknown }).buy_box_winner = original;
+    globalThis.fetch = originalFetch;
+  }
+});

@@ -14,6 +14,7 @@ import {
 } from "@/lib/ajudar-escolher";
 import {
   diasAtePrazo,
+  economiaDoHeroi,
   idadeTexto,
   linhaSegundaOpcao,
   parecidoValeAPena,
@@ -336,5 +337,35 @@ describe("faixa Melhor opção desta busca (Fase 2, resto)", () => {
     ).toBeNull();
     expect(melhorOpcaoDaBusca([cartao({ nome: "C", preco: null, freteGratis: true })])).toBeNull();
     expect(melhorOpcaoDaBusca([])).toBeNull();
+  });
+});
+
+describe("economiaDoHeroi (09/12, tela de resultados: economia em primeiro, ancoragem)", () => {
+  test("Echo Dot 5: R$ 459,00 contra R$ 479,90 — economia de R$ 20,90", () => {
+    const vencedora = opcao({ n: 0, preco: 459, freteGratis: true });
+    const segunda = opcao({ n: 1, preco: 479.9, freteGratis: true });
+    expect(economiaDoHeroi(vencedora, segunda)).toEqual({
+      economia: 20.9,
+      totalSegunda: 479.9,
+    });
+  });
+
+  test("diferença abaixo de R$ 0,50: sem economia a afirmar, mas o total de referência aparece", () => {
+    const vencedora = opcao({ n: 0, preco: 459, freteGratis: true });
+    const segunda = opcao({ n: 1, preco: 459.2, freteGratis: true });
+    expect(economiaDoHeroi(vencedora, segunda)).toEqual({
+      economia: null,
+      totalSegunda: 459.2,
+    });
+  });
+
+  test("sem segunda opção, não há economia nem referência", () => {
+    expect(economiaDoHeroi(opcao({ n: 0, preco: 459, freteGratis: true }), null)).toBeNull();
+  });
+
+  test("segunda sem total (frete pago sem valor): não há economia nem referência", () => {
+    const vencedora = opcao({ n: 0, preco: 459, freteGratis: true });
+    const segunda = opcao({ n: 1, preco: 400, freteGratis: false, custoFrete: null });
+    expect(economiaDoHeroi(vencedora, segunda)).toBeNull();
   });
 });
