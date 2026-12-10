@@ -27,8 +27,15 @@ const sem = (s: string) =>
 /** Search term as stored in `termos` (no accents, lower case). */
 export const termoDoAcervo = (termo: string) => sem(termo).slice(0, 80);
 
-/** Rows worth keeping: real catalog ids, price and a shipping answer. */
-export function linhasDoAcervo(termo: string, resultados: ResultadoBusca[]) {
+/** Rows worth keeping: real catalog ids, price and a shipping answer.
+    `origem` names the source that read the listing (api | catalogo); the
+    audit uses it to say which source is delivering. Rows written before
+    the origem column exists keep "desconhecida". */
+export function linhasDoAcervo(
+  termo: string,
+  resultados: ResultadoBusca[],
+  origem: "api" | "catalogo" = "api",
+) {
   const t = termoDoAcervo(termo);
   return resultados
     .filter(
@@ -51,6 +58,7 @@ export function linhasDoAcervo(termo: string, resultados: ResultadoBusca[]) {
       loja_oficial: r.lojaOficial === true,
       url: r.url,
       termos: [t],
+      origem,
       atualizado_em: new Date().toISOString(),
     }));
 }
@@ -72,8 +80,13 @@ export function resultadoDoAcervo(l: LinhaAcervo): ResultadoBusca {
 }
 
 /** Saves (or refreshes) the listings; the term joins the row's `termos`. */
-export async function guardarNoAcervo(db: Db, termo: string, resultados: ResultadoBusca[]) {
-  const linhas = linhasDoAcervo(termo, resultados);
+export async function guardarNoAcervo(
+  db: Db,
+  termo: string,
+  resultados: ResultadoBusca[],
+  origem: "api" | "catalogo" = "api",
+) {
+  const linhas = linhasDoAcervo(termo, resultados, origem);
   if (!linhas.length) return;
   try {
     await db.rpc("acervo_guardar", { p_linhas: linhas });

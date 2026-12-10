@@ -63,6 +63,6 @@ export async function garimpoAlternativo(
   /* Only rows with a known shipping answer join the strict stock; the
      rest is served from precos_robo by the freteACalcular pass. */
   const comFrete = bons.filter((r) => typeof r.freteGratis === "boolean");
-  if (comFrete.length) await guardarNoAcervo(db, termo, comFrete);
+  if (comFrete.length) await guardarNoAcervo(db, termo, comFrete, "catalogo");
   return { precos, guardados: comFrete.length };
 }

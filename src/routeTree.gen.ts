@@ -72,6 +72,7 @@ import { Route as ApiPublicPrazoItensRouteImport } from './routes/api/public/pra
 import { Route as ApiPublicRecomendarRouteImport } from './routes/api/public/recomendar'
 import { Route as ApiPublicRegiaoRouteImport } from './routes/api/public/regiao'
 import { Route as ApiPublicSaudeRouteImport } from './routes/api/public/saude'
+import { Route as ApiPublicSaudeEstoqueRouteImport } from './routes/api/public/saude-estoque'
 import { Route as ApiPublicTelegramSetupRouteImport } from './routes/api/public/telegram-setup'
 import { Route as ApiPublicTelegramWebhookRouteImport } from './routes/api/public/telegram-webhook'
 import { Route as ApiPublicJobsAquecerBuscasRouteImport } from './routes/api/public/jobs/aquecer-buscas'
@@ -402,6 +403,11 @@ const ApiPublicSaudeRoute = ApiPublicSaudeRouteImport.update({
   path: '/api/public/saude',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicSaudeEstoqueRoute = ApiPublicSaudeEstoqueRouteImport.update({
+  id: '/api/public/saude-estoque',
+  path: '/api/public/saude-estoque',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicTelegramSetupRoute = ApiPublicTelegramSetupRouteImport.update({
   id: '/api/public/telegram-setup',
   path: '/api/public/telegram-setup',
@@ -490,6 +496,7 @@ export interface FileRoutesByFullPath {
   '/api/public/recomendar': typeof ApiPublicRecomendarRoute
   '/api/public/regiao': typeof ApiPublicRegiaoRoute
   '/api/public/saude': typeof ApiPublicSaudeRoute
+  '/api/public/saude-estoque': typeof ApiPublicSaudeEstoqueRoute
   '/api/public/telegram-setup': typeof ApiPublicTelegramSetupRoute
   '/api/public/telegram-webhook': typeof ApiPublicTelegramWebhookRoute
   '/api/public/jobs/aquecer-buscas': typeof ApiPublicJobsAquecerBuscasRoute
@@ -559,6 +566,7 @@ export interface FileRoutesByTo {
   '/api/public/recomendar': typeof ApiPublicRecomendarRoute
   '/api/public/regiao': typeof ApiPublicRegiaoRoute
   '/api/public/saude': typeof ApiPublicSaudeRoute
+  '/api/public/saude-estoque': typeof ApiPublicSaudeEstoqueRoute
   '/api/public/telegram-setup': typeof ApiPublicTelegramSetupRoute
   '/api/public/telegram-webhook': typeof ApiPublicTelegramWebhookRoute
   '/api/public/jobs/aquecer-buscas': typeof ApiPublicJobsAquecerBuscasRoute
@@ -629,6 +637,7 @@ export interface FileRoutesById {
   '/api/public/recomendar': typeof ApiPublicRecomendarRoute
   '/api/public/regiao': typeof ApiPublicRegiaoRoute
   '/api/public/saude': typeof ApiPublicSaudeRoute
+  '/api/public/saude-estoque': typeof ApiPublicSaudeEstoqueRoute
   '/api/public/telegram-setup': typeof ApiPublicTelegramSetupRoute
   '/api/public/telegram-webhook': typeof ApiPublicTelegramWebhookRoute
   '/api/public/jobs/aquecer-buscas': typeof ApiPublicJobsAquecerBuscasRoute
@@ -700,6 +709,7 @@ export interface FileRouteTypes {
     | '/api/public/recomendar'
     | '/api/public/regiao'
     | '/api/public/saude'
+    | '/api/public/saude-estoque'
     | '/api/public/telegram-setup'
     | '/api/public/telegram-webhook'
     | '/api/public/jobs/aquecer-buscas'
@@ -769,6 +779,7 @@ export interface FileRouteTypes {
     | '/api/public/recomendar'
     | '/api/public/regiao'
     | '/api/public/saude'
+    | '/api/public/saude-estoque'
     | '/api/public/telegram-setup'
     | '/api/public/telegram-webhook'
     | '/api/public/jobs/aquecer-buscas'
@@ -838,6 +849,7 @@ export interface FileRouteTypes {
     | '/api/public/recomendar'
     | '/api/public/regiao'
     | '/api/public/saude'
+    | '/api/public/saude-estoque'
     | '/api/public/telegram-setup'
     | '/api/public/telegram-webhook'
     | '/api/public/jobs/aquecer-buscas'
@@ -908,6 +920,7 @@ export interface RootRouteChildren {
   ApiPublicRecomendarRoute: typeof ApiPublicRecomendarRoute
   ApiPublicRegiaoRoute: typeof ApiPublicRegiaoRoute
   ApiPublicSaudeRoute: typeof ApiPublicSaudeRoute
+  ApiPublicSaudeEstoqueRoute: typeof ApiPublicSaudeEstoqueRoute
   ApiPublicTelegramSetupRoute: typeof ApiPublicTelegramSetupRoute
   ApiPublicTelegramWebhookRoute: typeof ApiPublicTelegramWebhookRoute
   ApiPublicJobsAquecerBuscasRoute: typeof ApiPublicJobsAquecerBuscasRoute
@@ -1357,6 +1370,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicSaudeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/saude-estoque': {
+      id: '/api/public/saude-estoque'
+      path: '/api/public/saude-estoque'
+      fullPath: '/api/public/saude-estoque'
+      preLoaderRoute: typeof ApiPublicSaudeEstoqueRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/telegram-setup': {
       id: '/api/public/telegram-setup'
       path: '/api/public/telegram-setup'
@@ -1453,6 +1473,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicRecomendarRoute: ApiPublicRecomendarRoute,
   ApiPublicRegiaoRoute: ApiPublicRegiaoRoute,
   ApiPublicSaudeRoute: ApiPublicSaudeRoute,
+  ApiPublicSaudeEstoqueRoute: ApiPublicSaudeEstoqueRoute,
   ApiPublicTelegramSetupRoute: ApiPublicTelegramSetupRoute,
   ApiPublicTelegramWebhookRoute: ApiPublicTelegramWebhookRoute,
   ApiPublicJobsAquecerBuscasRoute: ApiPublicJobsAquecerBuscasRoute,
