@@ -234,7 +234,11 @@
       aviso(`Enviando lote ${k + 1} de ${lotes.length}…`, Math.round((k / lotes.length) * 100));
       const r = await pedir({ tipo: 'registrarHubLote', itens: lotes[k] });
       if (!r.ok) {
-        aviso(`Erro no lote ${k + 1}: ${String(r.erro || 'falha de conexão').slice(0, 120)}. Os anteriores já foram gravados; pode enviar de novo.`);
+        const erroBruto = String(r.erro || 'falha de conexão');
+        const erroClaro = /token invalido/i.test(erroBruto)
+          ? 'a senha da extensão não confere com o site. Abra as Opções da extensão, cole o token atual do Supabase e salve; depois envie de novo'
+          : erroBruto.slice(0, 120);
+        aviso(`Erro no lote ${k + 1}: ${erroClaro}. Os anteriores já foram gravados; pode enviar de novo.`);
         enviando = false; atualizar();
         return;
       }
