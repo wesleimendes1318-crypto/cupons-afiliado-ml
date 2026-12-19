@@ -10,6 +10,7 @@
    parecido (com o que muda, qualidade e desvantagens); o resto é
    descartado. Sem conferência, nada entra. */
 import { conferirMesmoProduto, pecaNoLugarDoAparelho } from "@/lib/conferir-produto";
+import { amazonSerpapiConfigurada, anunciosAmazonPeloGoogle } from "@/lib/busca-google";
 import { amazonConfigurada, buscarNaAmazon } from "@/lib/integracoes/amazon";
 import { buscarNaShopee, shopeeConfigurada } from "@/lib/integracoes/shopee";
 import type { MarketplaceExterno, OfertaExterna } from "@/lib/integracoes/tipos";
@@ -105,6 +106,13 @@ export const multilojaConfigurada = () => ({
   shopee: shopeeConfigurada(),
 });
 
+/* O servidor cobre a Amazon pela API oficial ou pela SerpAPI (10/12); a
+   Shopee só pela API oficial. A rota só roda o servidor quando ele cobre
+   tudo o que falta: se a Shopee pedida só a extensão cobre, a extensão
+   faz os dois (o resultado dela é mais rico e ela soma por marketplace). */
+export const servidorCobre = (mk: MarketplaceExterno) =>
+  mk === "amazon" ? amazonConfigurada() || amazonSerpapiConfigurada() : shopeeConfigurada();
+
 const palavras = (s: string) =>
   new Set(
     s
@@ -140,8 +148,15 @@ async function comPrazo<T>(p: Promise<T>, ms: number, nome: string): Promise<T> 
 
 export async function coletarMultiloja(titulo: string, prazo = 10_000) {
   const termo = termoDeBuscaExterna(titulo);
+  /* Amazon: API oficial primeiro; sem ela, a SerpAPI (Google) com o
+     mesmo prazo. A Shopee só tem a API oficial. */
+  const buscarAmazon = amazonConfigurada()
+    ? buscarNaAmazon(termo, prazo - 500)
+    : amazonSerpapiConfigurada()
+      ? anunciosAmazonPeloGoogle(termo)
+      : Promise.resolve([] as OfertaExterna[]);
   const [amazon, shopee] = await Promise.allSettled([
-    amazonConfigurada() ? comPrazo(buscarNaAmazon(termo, prazo - 500), prazo, "amazon") : [],
+    comPrazo(buscarAmazon, prazo, "amazon"),
     shopeeConfigurada() ? comPrazo(buscarNaShopee(termo, prazo - 500), prazo, "shopee") : [],
   ]);
   const erros: string[] = [];
@@ -187,6 +202,7 @@ export async function compararMultiloja(
       imagem: c.imagem,
       preco: c.preco,
       chave: `${c.marketplace}:${c.id}`,
+      fotoGoogle: c.fotoGoogle ?? false,
     })),
   );
   /* Sem conferência pela foto, nenhum outro marketplace entra. */

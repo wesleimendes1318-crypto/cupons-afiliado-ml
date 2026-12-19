@@ -20,9 +20,11 @@
    "Ver no Mercado Livre/na Amazon/na Shopee". Marketplace identificado só
    pelo NOME e pelo endereço da loja, em texto: sem logotipo e sem as cores
    das marcas (Weslei, 10/10: "use a medida que me resguarde dos termos de
-   uso de cada afiliado, mas que seja possível identificar o player"). Quem
-   busca na Amazon e na Shopee é a extensão pela sessão logada; aqui o site
-   só lê o resultado. */
+   uso de cada afiliado, mas que seja possível identificar o player"). A
+   Amazon roda no servidor (API oficial ou SerpAPI, 10/12); a Shopee só
+   pela extensão, na sessão logada. Sem a extensão neste navegador, o botão
+   da Shopee vira o aviso (useExtensao, ping/pong com a ponte); aqui o site
+   só lê o resultado da extensão. */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowUpRight,
@@ -358,6 +360,43 @@ function useSegundos(desde: number | undefined) {
   return desde == null ? 0 : Math.max(0, Math.round((agora - desde) / 1000));
 }
 
+/* EXTENSÃO PRESENTE? (10/12, UX honesta): a ponte avisa que está viva com
+   postMessage 'pronta' ao carregar a página, e responde ao 'ping-extensao'
+   quando o componente monta depois (navegação interna). Sem resposta em
+   3 s, assume ausente. null = ainda apurando (os botões ficam como hoje,
+   sem piscar aviso). Com a extensão, nada muda; sem ela, os botões da
+   Shopee viram o aviso (a Amazon roda no servidor, via SerpAPI). */
+function useExtensao() {
+  const [temExtensao, setTemExtensao] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const origem = window.location.origin;
+    const aoOuvir = (evento: MessageEvent) => {
+      if (evento.source !== window || evento.origin !== origem) return;
+      const d = evento.data as { de?: unknown; tipo?: unknown } | null;
+      if (d && d.de === "extensao-cupons-ml" && d.tipo === "pronta") setTemExtensao(true);
+    };
+    window.addEventListener("message", aoOuvir);
+    try {
+      window.postMessage({ de: "cupons-afiliado-ml", tipo: "ping-extensao" }, origem);
+    } catch {
+      /* sem extensão: o prazo abaixo marca ausente */
+    }
+    const t = setTimeout(() => setTemExtensao((x) => (x === null ? false : x)), 3000);
+    return () => {
+      window.removeEventListener("message", aoOuvir);
+      clearTimeout(t);
+    };
+  }, []);
+  return temExtensao;
+}
+
+/* Aviso no lugar do botão da Shopee quando a extensão não está neste
+   navegador. A extensão não está na Chrome Web Store (só no notebook do
+   Weslei), então o aviso só explica, sem prometer instalação. */
+const AVISO_SEM_EXTENSAO =
+  "A busca na Shopee é feita pela extensão do Melhor Escolha, que não está neste navegador.";
+
 const semMovimento = () =>
   typeof window !== "undefined" &&
   typeof window.matchMedia === "function" &&
@@ -565,6 +604,7 @@ function Acao({
   pedir,
   podePedir,
   dispositivo = "computador",
+  temExtensao,
 }: {
   c: Coluna;
   colado: ColadoParaComparar;
@@ -575,6 +615,8 @@ function Acao({
   /* Aparelho de quem está vendo: no celular o botão de compra diz
      "Abrir no app". */
   dispositivo?: Dispositivo;
+  /* null = ainda apurando: o botão fica como hoje até a resposta chegar. */
+  temExtensao?: boolean | null;
 }) {
   const o = c.oferta;
   const mk = c.jogador === "mercadolivre" ? null : c.jogador;
@@ -597,7 +639,11 @@ function Acao({
       </button>
     );
   if (c.situacao === "sob_demanda" && mk)
-    return podePedir ? (
+    /* Shopee sem extensão: a busca dela só existe na extensão; sem ela o
+       botão giraria 6 min e falharia. A Amazon roda no servidor. */
+    return mk === "shopee" && temExtensao === false ? (
+      <span className="text-[11px] leading-snug text-secondary-ink">{AVISO_SEM_EXTENSAO}</span>
+    ) : podePedir ? (
       <button
         type="button"
         onClick={() => pedir(mk)}
@@ -969,6 +1015,7 @@ export function ComparacaoMarketplaces({
     colado.titulo ?? null,
   );
   const podePedir = Boolean(chavePedido);
+  const temExtensao = useExtensao();
   const [aba, setAba] = useState<Aba>("sites");
   const [destaque, setDestaque] = useState<Jogador | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -1176,6 +1223,7 @@ export function ComparacaoMarketplaces({
             pedir={(mk) => void pedir(mk)}
             podePedir={podePedir}
             dispositivo={dispositivo}
+            temExtensao={temExtensao}
           />
         );
     }
@@ -1295,14 +1343,20 @@ export function ComparacaoMarketplaces({
                     )}
                   </div>
                 ) : podePedir ? (
-                  <button
-                    type="button"
-                    onClick={() => void pedir(aba)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#0071e3] px-3.5 py-2.5 text-[13px] font-semibold text-white hover:brightness-95"
-                  >
-                    <Search className="size-4 shrink-0" aria-hidden="true" />
-                    Comparar na {NOME_DO_JOGADOR[aba]}
-                  </button>
+                  aba === "shopee" && temExtensao === false ? (
+                    <p className="text-[13px] leading-snug text-secondary-ink">
+                      {AVISO_SEM_EXTENSAO}
+                    </p>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void pedir(aba)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#0071e3] px-3.5 py-2.5 text-[13px] font-semibold text-white hover:brightness-95"
+                    >
+                      <Search className="size-4 shrink-0" aria-hidden="true" />
+                      Comparar na {NOME_DO_JOGADOR[aba]}
+                    </button>
+                  )
                 ) : (
                   <p className="text-[13px] text-secondary-ink">
                     Atualize a comparação para buscar.
@@ -1346,17 +1400,26 @@ export function ComparacaoMarketplaces({
                 </p>
                 {podePedir ? (
                   <div className="flex w-full flex-wrap gap-2 @xl:w-auto @xl:shrink-0">
-                    {aPedir.map((mk) => (
-                      <button
-                        key={mk}
-                        type="button"
-                        onClick={() => void pedir(mk)}
-                        className="inline-flex min-w-0 flex-1 basis-40 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#0071e3] px-3.5 py-2.5 text-center text-[13px] font-semibold text-white transition-all duration-200 ease-out hover:brightness-95 motion-safe:hover:-translate-y-px @xl:flex-none @xl:basis-auto"
-                      >
-                        <Search className="size-4 shrink-0" aria-hidden="true" />
-                        Comparar na {NOME_DO_JOGADOR[mk]}
-                      </button>
-                    ))}
+                    {aPedir.map((mk) =>
+                      mk === "shopee" && temExtensao === false ? (
+                        <p
+                          key={mk}
+                          className="min-w-0 flex-1 basis-40 text-[13px] leading-snug text-secondary-ink @xl:flex-none @xl:basis-auto"
+                        >
+                          {AVISO_SEM_EXTENSAO}
+                        </p>
+                      ) : (
+                        <button
+                          key={mk}
+                          type="button"
+                          onClick={() => void pedir(mk)}
+                          className="inline-flex min-w-0 flex-1 basis-40 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#0071e3] px-3.5 py-2.5 text-center text-[13px] font-semibold text-white transition-all duration-200 ease-out hover:brightness-95 motion-safe:hover:-translate-y-px @xl:flex-none @xl:basis-auto"
+                        >
+                          <Search className="size-4 shrink-0" aria-hidden="true" />
+                          Comparar na {NOME_DO_JOGADOR[mk]}
+                        </button>
+                      ),
+                    )}
                   </div>
                 ) : (
                   <span className="text-[12px] text-secondary-ink">
@@ -1383,6 +1446,7 @@ export function ComparacaoMarketplaces({
                       pedir={(mk) => void pedir(mk)}
                       podePedir={podePedir}
                       dispositivo={dispositivo}
+                      temExtensao={temExtensao}
                     />
                   ) : null;
                 })()}
@@ -1583,6 +1647,7 @@ export function ComparacaoMarketplaces({
                         pedir={(mk) => void pedir(mk)}
                         podePedir={podePedir}
                         dispositivo={dispositivo}
+                        temExtensao={temExtensao}
                       />
                     </div>
                   </li>

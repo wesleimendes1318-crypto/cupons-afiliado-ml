@@ -36,6 +36,11 @@ export type RespostaMultiloja = {
 const RE_FOTO =
   /^https:\/\/(m\.media-amazon\.com|images-na\.ssl-images-amazon\.com|([a-z0-9-]+\.)*susercontent\.com|cf\.shopee\.com\.br)\//i;
 
+/* Miniatura do Google (10/12): só para candidatos da SerpAPI com
+   fotoGoogle=true. Mesmo regex em src/lib/conferir-produto.ts (o portão
+   da foto); manter os dois iguais. */
+const RE_FOTO_GOOGLE = /^https:\/\/(encrypted-tbn\d\.gstatic\.com|lh\d\.googleusercontent\.com)\//i;
+
 const RE_CONDICAO_RUIM =
   /\b(usad[oa]s?|recondicionad[oa]s?|seminov[oa]s?|renovad[oa]s?|vitrine|open ?box|mostru[aá]rio)\b/i;
 
@@ -83,7 +88,11 @@ export function limparResultado(r: unknown, tituloColado?: string | null): Respo
     )
     .map((l) => ({
       ...l,
-      imagem: typeof l.imagem === "string" && RE_FOTO.test(l.imagem) ? l.imagem : null,
+      imagem:
+        typeof l.imagem === "string" &&
+        (RE_FOTO.test(l.imagem) || (l.fotoGoogle === true && RE_FOTO_GOOGLE.test(l.imagem)))
+          ? l.imagem
+          : null,
       titulo: l.titulo.slice(0, 300),
       loja: texto(l.loja, 80),
       freteGratis: l.freteGratis === true ? true : l.freteGratis === false ? false : null,

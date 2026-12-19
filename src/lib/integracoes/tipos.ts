@@ -19,6 +19,10 @@ export type OfertaExterna = {
   selos: string[];
   /* Nota e total lidos no cartão do marketplace (sem o dado, null). */
   avaliacoes?: { nota: number; total: number } | null;
+  /* Foto é miniatura do Google (fonte SerpAPI, 10/12): só vale quando a
+     fonte é a SerpAPI; o portão da foto só aceita esse host para
+     candidatos com esta marca, nunca para as outras fontes. */
+  fotoGoogle?: boolean | null;
 };
 
 export const NOME_DO_MARKETPLACE: Record<MarketplaceExterno, string> = {
