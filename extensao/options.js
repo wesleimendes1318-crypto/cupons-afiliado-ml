@@ -76,9 +76,33 @@ function contextoMorto(e) {
 
 const CAMPOS = ['geminiKey', 'geminiModel', 'sincToken', 'sincAuto', 'ntfyTopico', 'seloAtivo', 'copiarAoAbrir'];
 
-/* Senha do banco proprio (18/10, 1.167.1): so letras. Numero e espaco que
-   entrarem no campo (tecla 9 presa no notebook) sao descartados ao salvar. */
-const limparToken = v => String(v || '').replace(/[^A-Za-z]/g, '');
+/* Senha do banco proprio: preservar letras, numeros e simbolos exatamente.
+   So espacos sao removidos (colar com quebra/espaco nao pode mutilar token
+   rotacionado com digito ou simbolo, causa do erro token invalido no Hub). */
+const limparToken = v => String(v || '').replace(/\s+/g, '');
+
+/* Diagnostico seguro ao salvar: RPC somente leitura retorna apenas true/false,
+   nunca o token do banco. Se a migration ainda nao foi aplicada, a pagina
+   avisa que salvou sem confirmar, em vez de fingir que conferiu. */
+async function conferirTokenNoBanco(token) {
+  if (!token) return { estado: 'vazio' };
+  try {
+    const r = await fetch('https://itgdvxvqbwjcvmglfval.supabase.co/rest/v1/rpc/conferir_token_sinc', {
+      method: 'POST',
+      headers: {
+        apikey: 'sb_publishable_Y5TUpxpFEO9rsUj-8cYa4g_EWq3NYPY',
+        Authorization: 'Bearer sb_publishable_Y5TUpxpFEO9rsUj-8cYa4g_EWq3NYPY',
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ p_token: token })
+    });
+    if (r.status === 404) return { estado: 'sem-diagnostico' };
+    if (!r.ok) return { estado: 'erro', detalhe: 'HTTP ' + r.status };
+    return { estado: (await r.json()) === true ? 'aceito' : 'recusado' };
+  } catch (e) {
+    return { estado: 'erro', detalhe: String((e && e.message) || e) };
+  }
+}
 
 function lerStorage() {
   return new Promise((ok, falha) => {
@@ -154,9 +178,14 @@ $('salvar').addEventListener('click', async () => {
 
     const temToken = Boolean(querido.sincToken);
     mostrarEstadoToken(querido.sincToken);
-    avisar(temToken
-      ? 'Salvo e conferido. O token de sincronia esta guardado.'
-      : 'Salvo e conferido. O token de sincronia ficou vazio, entao o site nao vai ser alimentado.');
+    if (!temToken) {
+      avisar('Salvo e conferido. O token de sincronia ficou vazio, entao o site nao vai ser alimentado.');
+    } else {
+      const diag = await conferirTokenNoBanco(querido.sincToken);
+      if (diag.estado === 'aceito') avisar('Salvo e conferido. O banco aceitou o token de sincronia.');
+      else if (diag.estado === 'recusado') avisar('Salvo, mas o banco RECUSOU este token. Cole o token atual do Supabase (sinc_config, chave token) e salve de novo.', true);
+      else avisar('Salvo e conferido no navegador. Nao deu para confirmar no banco agora (' + diag.estado + '); teste enviando 1 produto no Coletor do Hub.');
+    }
   } catch (e) {
     avisar(contextoMorto(e)
       ? 'Esta aba ficou velha porque a extensao se atualizou sozinha. Aperte F5 para recarregar, cole de novo e salve.'
