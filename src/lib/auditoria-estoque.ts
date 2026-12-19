@@ -180,16 +180,25 @@ export async function auditarEstoque(db: Db, agoraMs = Date.now()): Promise<Audi
   const fila = { ativas: 0, finalizadas: 0 };
   const termosFila: Array<{ termo: string; lido_em: string | null; fim: boolean }> = [];
   try {
-    const { data } = await db
-      .from("acervo_garimpo")
-      .select("termo,lido_em,fim")
-      .limit(1000);
-    for (const r of (data ?? []) as typeof termosFila) {
-      if (r.fim) fila.finalizadas += 1;
-      else {
-        fila.ativas += 1;
-        termosFila.push(r);
+    /* 18/12: the queue passed 1,000 rows; an unordered first page made
+       active/finished counts and category coverage silently wrong. Read
+       every page in a stable order. */
+    for (let inicio = 0; ; inicio += 1000) {
+      const { data, error } = await db
+        .from("acervo_garimpo")
+        .select("termo,lido_em,fim")
+        .order("chave", { ascending: true })
+        .range(inicio, inicio + 999);
+      if (error) throw error;
+      const pagina = (data ?? []) as typeof termosFila;
+      for (const r of pagina) {
+        if (r.fim) fila.finalizadas += 1;
+        else {
+          fila.ativas += 1;
+          termosFila.push(r);
+        }
       }
+      if (pagina.length < 1000) break;
     }
   } catch {
     /* the queue read never breaks the audit */

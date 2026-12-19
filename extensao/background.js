@@ -5610,7 +5610,8 @@ async function lerHubDeAfiliados() {
   if (!sincToken || (hubUltimo && Date.now() - hubUltimo < 24 * 3600e3)) return;
   if (await freioLigado('leitura')) return;
   lendoHub = true;
-  await chrome.storage.local.set({ hubUltimo: Date.now() });
+  /* 18/12: hubUltimo is the last SUCCESS. Writing it before the attempt
+     suppressed every retry for 24h after one captcha/page failure. */
   let aba = null;
   try {
     aba = await chrome.tabs.create({ url: URL_HUB, active: false });
@@ -5618,6 +5619,7 @@ async function lerHubDeAfiliados() {
     await sleep(4000);
     const fim = (await chrome.tabs.get(aba.id)).url || '';
     if (ehCaptcha('', fim) || !/mercadolivre\.com\.br\/afiliados/i.test(fim)) {
+      await chrome.storage.local.set({ hubUltimo: Date.now() - 23 * 3600e3 });
       await gravarDiagnostico(sincToken, 'hub-afiliados', { ok: false, motivo: 'pagina inesperada', fim: fim.slice(0, 120) });
       return;
     }
@@ -5691,11 +5693,15 @@ async function lerHubDeAfiliados() {
     const r = (saida && saida.result) || { itens: [], amostra: [] };
     const validos = (r.itens || []).filter(x => x.item && x.preco != null);
     const resp = validos.length ? await registrarHub(sincToken, validos).catch(e => ({ erro: e.message })) : null;
+    await chrome.storage.local.set({
+      hubUltimo: validos.length && !resp?.erro ? Date.now() : Date.now() - 23 * 3600e3,
+    });
     await gravarDiagnostico(sincToken, 'hub-afiliados', {
       ok: true, lidos: (r.itens || []).length, comPreco: validos.length, banco: resp, amostra: r.amostra
     });
   } catch (e) {
     console.warn('[hub]', e.message);
+    try { await chrome.storage.local.set({ hubUltimo: Date.now() - 23 * 3600e3 }); } catch (x) {}
     try { await gravarDiagnostico(sincToken, 'hub-afiliados', { ok: false, erro: String(e.message).slice(0, 200) }); } catch (x) {}
   } finally {
     if (aba) { try { await chrome.tabs.remove(aba.id); } catch (e) { /* ja fechada */ } }

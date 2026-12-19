@@ -1,4 +1,3 @@
-import { cabeNaFaixa } from "@/lib/amigo-secreto-busca";
 import { guardarNoAcervo, lerDoEmAlta } from "@/lib/acervo";
 import {
   buscarNaBuscaPublica,
@@ -51,11 +50,24 @@ export async function garimpoAlternativo(
   const fichas = await emParalelo(sementes, 6, async (s) =>
     mlGet<ProdutoDoCatalogo>(`/products/${s.produto}`).catch(() => null),
   );
+  /* 18/12: price storage and strict stock have different shields. A
+     buy-box price inside the requested price range must reach precos_robo
+     even when shipping is unknown or paid; otherwise normal queue terms
+     (frete_a_calcular=false) stored nothing. Unknown/paid shipping still
+     never proves a freight-inclusive total: only a known shipping answer
+     joins acervo below, and strict readers still require free shipping. */
+  const precoNaFaixa = (r: { preco: number | null; internacional?: boolean }) =>
+    r.internacional !== true &&
+    r.preco != null &&
+    Number.isFinite(r.preco) &&
+    r.preco > 0 &&
+    (opcoes.precoMin == null || r.preco >= opcoes.precoMin) &&
+    (opcoes.precoMax == null || r.preco <= opcoes.precoMax);
   const bons0 = fichas
     .filter((f): f is ProdutoDoCatalogo => f != null)
     .map((f) => ofertaDoBuyBox(f))
     .filter((r): r is NonNullable<typeof r> => r != null)
-    .filter((r) => cabeNaFaixa(r, opcoes.precoMin, opcoes.precoMax, opcoes.freteACalcular === true));
+    .filter(precoNaFaixa);
   /* PUBLIC SEARCH (09/12, tres-problemas): products with variants have no
      buy-box winner, so the catalog leg comes back empty for whole terms
      (men's clothes, action figures). The public search has real listings
@@ -68,9 +80,7 @@ export async function garimpoAlternativo(
       precoMax: opcoes.precoMax,
       tipo: tipoDoProduto(termo) || null,
     }).catch(() => []);
-    bons = publicos.filter((r) =>
-      cabeNaFaixa(r, opcoes.precoMin, opcoes.precoMax, opcoes.freteACalcular === true),
-    );
+    bons = publicos.filter(precoNaFaixa);
   }
   if (!bons.length) return { precos: 0, guardados: 0 };
   const precos = await gravarPrecosRobo(
