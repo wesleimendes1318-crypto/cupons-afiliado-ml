@@ -93,7 +93,6 @@ function Categorias() {
       etiqueta="Explore por categoria"
       titulo="Categorias"
       resumo="Os produtos que já comparei em cada categoria e o que conferir antes de comprar."
-      atualizacao="09/10/2026"
       trilha={<span>{departamentos.length} departamentos</span>}
     >
       <p>

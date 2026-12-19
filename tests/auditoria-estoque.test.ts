@@ -54,6 +54,11 @@ function mockDb(tabelas: Record<string, unknown>, opcoes: { semOrigem?: boolean 
         return c;
       };
       for (const m of ["gte", "order", "limit", "eq", "overlaps"]) c[m] = () => c;
+      let faixa: [number, number] | null = null;
+      c.range = (inicio: unknown, fim: unknown) => {
+        faixa = [Number(inicio), Number(fim)];
+        return c;
+      };
       c.then = (ok: (v: unknown) => unknown, nao: (e: unknown) => unknown) => {
         // Without the origem column, a select asking for it fails and the
         // audit retries without it.
@@ -64,7 +69,9 @@ function mockDb(tabelas: Record<string, unknown>, opcoes: { semOrigem?: boolean 
           // head count query: the mock answers it from the same rows
           return Promise.resolve({ data: rows, error: null, count: rows.length }).then(ok, nao);
         }
-        return Promise.resolve({ data: rows ?? [], error: null }).then(ok, nao);
+        const pagina =
+          faixa && Array.isArray(rows) ? rows.slice(faixa[0], faixa[1] + 1) : (rows ?? []);
+        return Promise.resolve({ data: pagina, error: null }).then(ok, nao);
       };
       return c;
     },
@@ -130,6 +137,22 @@ describe("audit", () => {
     expect(roupas).toMatchObject({ termos: 1, frescos: 0, parados: 1 });
     expect(r.categorias.find((c) => c.id === "eletronicos")).toMatchObject({ termos: 1, frescos: 15 });
     expect(r.folhas[0]).toMatchObject({ folha: "MLB1051", categoria: "eletronicos", frescos: 0, total: 2 });
+  });
+
+  test("queue counts paginate past 1,000 rows (18/12)", async () => {
+    const db = mockDb({
+      acervo_garimpo: Array.from({ length: 1001 }, (_, i) => ({
+        termo: `termo ${i}`,
+        lido_em: "2026-12-09T11:00:00Z",
+        fim: i === 1000,
+      })),
+      acervo_ofertas: [],
+      precos_robo: [],
+      em_alta_catalogo: [],
+      hub_recomendados: [],
+    });
+    const r = await auditarEstoque(db as never, Date.parse("2026-12-09T12:00:00Z"));
+    expect(r.fila).toEqual({ ativas: 1000, finalizadas: 1 });
   });
 
   test("without the origem column the audit still reports totals", async () => {

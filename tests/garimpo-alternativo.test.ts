@@ -124,6 +124,32 @@ describe("alternative feed (09/12)", () => {
     expect((updates[1]?.args[0] as { frete_gratis: boolean | null }).frete_gratis).toBeNull();
   });
 
+  test("normal queue term still stores unknown-shipping prices (18/12)", async () => {
+    mockFetch();
+    const db = mockDb(
+      [
+        { produto: "MLB1", nome: "Echo Dot 5ª Geração", posicao: 1 },
+        { produto: "MLB4", nome: "Echo Dot 5ª Geração Smart Speaker", posicao: 4 },
+      ],
+      [{ produto: "MLB1", item: "MLB100", frete_gratis: true }],
+    );
+    const r = await garimpoAlternativo(db as never, "echo dot 5", {
+      precoMin: null,
+      precoMax: 120,
+      freteACalcular: false,
+    });
+    expect(r).toEqual({ precos: 2, guardados: 1 });
+    const upsert = db.chamadas.find((c) => c.metodo === "upsert");
+    expect((upsert?.args[0] as { produto: string }[]).map((l) => l.produto)).toEqual([
+      "MLB1",
+      "MLB4",
+    ]);
+    const rpc = db.chamadas.find((c) => c.metodo === "acervo_guardar");
+    expect(
+      ((rpc?.args[0] as { p_linhas: { produto: string }[] }).p_linhas).map((l) => l.produto),
+    ).toEqual(["MLB1"]);
+  });
+
   test("no seed for the term: nothing read, nothing written", async () => {
     mockFetch();
     const db = mockDb([], []);

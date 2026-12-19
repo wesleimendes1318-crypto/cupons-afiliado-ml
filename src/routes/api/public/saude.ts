@@ -51,6 +51,7 @@ export const Route = createFileRoute("/api/public/saude")({
                 .select("chave, valor")
                 .in("chave", [
                   "versao_extensao",
+                  "visto_em",
                   "extensao_pausada",
                   "operacao_pausada",
                   "ml_token_ate",
@@ -122,6 +123,7 @@ export const Route = createFileRoute("/api/public/saude")({
             em,
             extensao: {
               versao: valor("versao_extensao"),
+              vistoHaMin: minutosDesde(valor("visto_em")),
               pausada: valor("extensao_pausada") === "true",
             },
             operacaoPausada: valor("operacao_pausada") === "true",
